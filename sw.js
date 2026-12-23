@@ -1,9 +1,9 @@
 // Menyimpan tampilan aplikasi agar tetap terbuka saat sinyal hilang.
 // Data tagihan dari server tidak pernah disimpan di sini.
-const CACHE = "e-walid-v3";
+const CACHE = "e-walid-v4";
 const FILE = [
   "./", "index.html", "style.css", "config.js", "demo.js", "app.js", "manifest.webmanifest",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"
+  "font.woff2", "icons/logo-kelas.webp", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (e) => {

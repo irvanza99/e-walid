@@ -43,11 +43,10 @@ input[type=checkbox] { width: 22px; height: 22px; margin: 0; flex: none; accent-
 /* Login */
 .hal-login { min-height: 100dvh; display: grid; background: var(--latar); }
 .login { display: flex; flex-direction: column; }
-.login-sampul { position: relative; overflow: hidden; background: linear-gradient(160deg, #1450b4, var(--navy) 55%, var(--navy-tua)); color: #fff; text-align: center; padding: calc(30px + env(safe-area-inset-top)) 24px 84px; border-bottom: 4px solid var(--emas); border-radius: 0 0 50% 50% / 0 0 34px 34px; }
+.login-sampul { position: relative; overflow: hidden; background: linear-gradient(160deg, #1450b4, var(--navy) 55%, var(--navy-tua)); color: #fff; text-align: center; padding: calc(30px + env(safe-area-inset-top)) 24px 92px; border-bottom: 4px solid var(--emas); border-radius: 0 0 50% 50% / 0 0 34px 34px; }
 .lambang { display: block; width: 92px; margin: 0 auto 12px; }
 .login-sampul h1 { font-size: 2rem; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
 .login-sampul h1, .login-sampul p { position: relative; z-index: 1; }
-.moto { color: #ffe0a1; font-size: .88rem; margin-top: 6px; }
 .masjid { position: absolute; left: 0; bottom: 0; width: 100%; height: 112px; fill: #04163a; opacity: .45; }
 .login-isi { width: 100%; max-width: 420px; margin: 0 auto; padding: 24px 20px calc(28px + var(--bawah)); }
 .login-isi h2 { font-size: 1.35rem; font-weight: 800; }

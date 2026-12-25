@@ -178,7 +178,7 @@
     <path class="garis" d="M287 279H975V187H1373V279H1453V247H1598V279H1674V997H780M448 455H853M335 655H740M479 822H884"/>
     <path class="bilah" d="M1102 368A280 280 0 0 1 1333 390L1102 522zM1376 420A280 280 0 0 1 1470 631L1242 497zM1466 684A280 280 0 0 1 1330 872V608zM1283 892A280 280 0 0 1 1052 870L1283 737zM1010 840A280 280 0 0 1 914 630L1142 763zM919 577A280 280 0 0 1 1055 388V655z"/></svg>`;
 
-  const MASJID = `<svg class="masjid" viewBox="0 0 400 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  const MASJID = `<svg class="masjid" viewBox="0 0 360 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <path d="M0 130V104h22V62h-3v-6h4l5-16 5 16h4v6h-3v42h30c0-20 12-26 22-34 10 8 22 14 22 34h22c0-30 20-46 45-60 1-9 3-14 5-26 2 12 4 17 5 26 25 14 45 30 45 60h22c0-20 12-26 22-34 10 8 22 14 22 34h30V62h-3v-6h4l5-16 5 16h4v6h-3v42h44v26z"/></svg>`;
 
   const inisial = (nama) => esc(nama.trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join("").toUpperCase());
@@ -195,13 +195,12 @@
         <div class="login-sampul">
           <span class="lambang">${LOGO}</span>
           <h1>E-Walid</h1>
-          <p>Laporan Keuangan Kelas</p>
-          <p class="moto">Transparan, akurat, dan mudah diakses</p>
+          <p>${esc(CFG.MADRASAH)}</p>
           ${MASJID}
         </div>
         <main class="login-isi">
           <h2>Selamat datang</h2>
-          <p class="redup">${esc(CFG.KELAS)}, ${esc(CFG.MADRASAH)}</p>
+          <p class="redup">${esc(CFG.KELAS)}</p>
           <form id="formLogin" method="post">
             <label for="id">ID</label>
             <input id="id" name="id" value="${esc(idTerakhir)}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>

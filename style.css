@@ -189,7 +189,8 @@ label.centang-baris { cursor: pointer; }
 .kelompok:first-child .balon { left: 0; transform: none; }
 .kelompok:nth-last-child(-n+2) .balon { left: auto; right: 0; transform: none; }
 .sumbu { display: flex; margin: 6px 0 0 46px; font-size: .76rem; color: var(--redup); }
-.sumbu span { flex: 1; text-align: center; }
+.sumbu span { flex: 1; min-width: 0; text-align: center; }
+.sumbu.padat { font-size: clamp(.6rem, 2.7vw, .76rem); }
 details { margin-top: 10px; font-size: .86rem; }
 summary { cursor: pointer; color: var(--biru-tua); font-weight: 700; padding: 8px 0; }
 
@@ -197,15 +198,20 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th { text-align: left; font-size: .8rem; color: var(--navy); background: #dfe9f8; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--garis); vertical-align: top; }
 th:nth-last-child(-n+2), td:nth-last-child(-n+2) { text-align: right; white-space: nowrap; }
-.rincian { font-size: .86rem; }
-.rincian .redup { display: block; font-size: .8rem; }
-.rincian td:nth-child(2) { min-width: 120px; }
+.kecil.jarak, .gulung + .kecil { margin-top: 10px; }
+.buku { font-size: .84rem; }
+.buku th:nth-last-child(-n+3), .buku td:nth-last-child(-n+3) { text-align: right; white-space: nowrap; }
+.buku td:last-child { font-weight: 700; }
+.buku td { overflow-wrap: anywhere; }
+.buku .tgl { display: none; color: var(--redup); font-size: .76rem; }
+.pindahan td { font-weight: 700; background: #f5f8fd; }
+.buku .bulan td { font-weight: 800; color: var(--navy); background: #eef3fb; }
+.buku tfoot td { background: #dfe9f8; }
 tfoot td { font-weight: 800; border: 0; }
 .gulung { overflow-x: auto; }
 .alat { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .alat select { flex: 1 1 150px; width: auto; }
-.alat .utama { flex: 1 1 190px; }
-.kop, .ttd { display: none; }
+.alat button { flex: 1 1 190px; }
 
 .profil { overflow: hidden; margin-bottom: 14px; }
 .profil img { display: block; width: 100%; height: auto; }
@@ -271,27 +277,20 @@ dialog p + p { margin-top: 8px; }
   .dua { grid-template-columns: 1fr 1fr; }
   .kartu-siswa { grid-template-columns: 1.4fr 1fr; }
   .bidang { height: 230px; }
-  .alat select, .alat .utama { flex: none; }
-  .alat .utama { margin-left: auto; }
+  .alat select, .alat button { flex: none; }
+  .alat select { margin-right: auto; }
   .pesan { bottom: 28px; }
   .panel { bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .pesan { transition: none; } .putar .ikon { animation: none; } }
-@media print {
-  @page { margin: 16mm; }
-  body { background: #fff; font-size: 11pt; }
-  .pita, .sisi, .atas, .alat, .tanpa-cetak, .pesan, .info { display: none !important; }
-  .hal-admin { display: block; }
-  main.isi { padding: 0; max-width: none; }
-  .kop { display: flex; align-items: center; gap: 16px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 2px solid #000; }
-  .kop span { width: 74px; } .kop b { display: block; font-size: 1.2rem; }
-  .logo .garis { stroke: #000; } .logo .bilah { fill: #000; }
-  .petak-petak { grid-template-columns: repeat(3, 1fr); }
-  .petak, .petak:last-child { grid-column: auto; grid-row: auto; background: none !important; border: 1px solid #999; }
-  .petak-ikon { display: none !important; }
-  .petak b, .petak:last-child b { font-size: 1.05rem; }
-  .gulung { overflow: visible; border-radius: 0; }
-  tr { break-inside: avoid; }
-  .ttd { display: block; margin: 28px 0 0 auto; width: max-content; break-inside: avoid; }
-  .ttd b { display: block; margin-top: 60px; }
+@media (max-width: 699px) {
+  /* Kolom tanggal dipindah ke bawah uraian supaya tiga kolom angka muat. */
+  .buku:not(.rekap) th:first-child, .buku:not(.rekap) td:first-child { display: none; }
+  .buku .tgl { display: block; }
+  .buku { font-size: .78rem; }
+  .buku th { font-size: .68rem; }
+  .buku th, .buku td { padding: 8px 5px; }
+  .buku tr > :nth-child(2) { padding-left: 10px; }
+  .buku.rekap tr > :nth-child(2) { padding-left: 5px; }
+  .buku tr > :last-child { padding-right: 10px; }
 }

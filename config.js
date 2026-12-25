@@ -7,5 +7,8 @@ window.EWALID = {
   MADRASAH: "MTsN 5 Magetan",
   KELAS: "Kelas 8L Multimedia",
   TAHUN: "2026/2027",
-  WALI_KELAS: "M. Irfan Zainuri, S.H."
+  WALI_KELAS: "M. Irfan Zainuri, S.H.",
+
+  // Nama kelas pada tahun ajaran sebelumnya, untuk judul PDF buku kas.
+  KELAS_LAMA: { "2025/2026": "Kelas 7L Multimedia" }
 };

@@ -43,6 +43,7 @@ window.EWALID_DEMO = (function () {
     waktu: new Date().toLocaleString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(", ", " "),
     jenis: "admin", aktivitas, teks
   });
+  const tanggalDari = (isi) => (isi.tanggal ? isi.tanggal.split("-").reverse().join("/") : hariIni());
   const hariIni = () => new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
 
   function dataAdmin() {
@@ -50,7 +51,7 @@ window.EWALID_DEMO = (function () {
     const masuk = jumlah(transaksi, "masuk"), keluar = jumlah(transaksi, "keluar");
     return salin({
       status: true,
-      versi: 2,
+      versi: 3,
       tagihan: daftar,
       iuranDepan,
       siswa: siswa.map((s) => ({ ...s, totalSisa: total(s) })),
@@ -67,14 +68,14 @@ window.EWALID_DEMO = (function () {
       return s ? { status: true, peran: "wali", token: "demo-" + s.nis, data: dataWali(s) } : gagal("ID atau password salah.", "LOGIN");
     }
     if (isi.action === "tagihanSaya") return dataWali(siswa.find((x) => "demo-" + x.nis === isi.token));
-    if (isi.action === "riwayat") return salin({ status: true, riwayat });
+    if (isi.action === "riwayat") return salin({ status: true, riwayat: riwayat.slice(0, isi.jumlah) });
     if (isi.action === "bayar" || isi.action === "bayarBanyak") {
       for (const b of isi.daftar || [isi]) {
         const s = siswa.find((x) => x.nis === b.nis);
         let t = s[b.jenis].find((x) => x.kolom === b.kolom);
         if (!t) s.iuran.push(t = diAwal(iuranDepan.find((d) => d.kolom === b.kolom), 0, ""));
         t.dibayar += b.nominal;
-        t.tanggal = hariIni();
+        t.tanggal = tanggalDari(isi);
         hitung(t);
         catat("PEMBAYARAN", `Bayar ${t.nama} (${s.nama}) Rp${b.nominal.toLocaleString("id-ID")}`);
       }
@@ -117,8 +118,23 @@ window.EWALID_DEMO = (function () {
     }
     if (isi.action === "inputKas") {
       const masuk = isi.arah === "masuk" ? isi.nominal : 0;
-      transaksi.push({ baris: transaksi.length + 3, tanggal: hariIni(), keterangan: isi.keterangan, masuk, keluar: isi.nominal - masuk });
+      transaksi.push({ baris: transaksi.length + 3, tanggal: tanggalDari(isi), keterangan: isi.keterangan, masuk, keluar: isi.nominal - masuk });
       catat("KAS", `${masuk ? "Pemasukan" : "Pengeluaran"} ${isi.keterangan} Rp${isi.nominal.toLocaleString("id-ID")}`);
+    }
+    if (isi.action === "ubahKas") {
+      const t = transaksi[isi.baris - 3], b = isi.baru;
+      const masuk = b.arah === "masuk" ? b.nominal : 0;
+      catat("UBAH_KAS", `Ubah ${t.keterangan} menjadi ${b.keterangan} Rp${b.nominal.toLocaleString("id-ID")}`);
+      Object.assign(t, { tanggal: tanggalDari(b), keterangan: b.keterangan, masuk, keluar: b.nominal - masuk });
+    }
+    if (isi.action === "ubahBayar") {
+      const s = siswa.find((x) => x.nis === isi.nis);
+      const t = s[isi.jenis].find((x) => x.kolom === isi.kolom);
+      if (isi.nominal > t.total) return gagal("Nominal melebihi tagihan.", "NOMINAL");
+      t.dibayar = isi.nominal;
+      t.tanggal = tanggalDari(isi);
+      hitung(t);
+      catat("UBAH_BAYAR", `Ubah pembayaran ${t.nama} (${s.nama}) menjadi Rp${isi.nominal.toLocaleString("id-ID")}`);
     }
     if (isi.action === "hapusKas") {
       const [t] = transaksi.splice(isi.baris - 3, 1);

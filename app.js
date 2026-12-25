@@ -13,6 +13,7 @@
   let sesi = bacaSesi();      // { peran, token, data?, waktu? }
   let data = null;            // data terakhir dari server
   let riwayat = null;
+  let saringRiwayat = { jenis: "semua", jumlah: 100 };
   let filter = { cari: "", status: "semua" };
   let segar = false;          // false = data dari simpanan perangkat
   let galatMuat = "";
@@ -52,6 +53,7 @@
     segar = false;
     galatMuat = "";
     filter = { cari: "", status: "semua" };
+    saringRiwayat = { jenis: "semua", jumlah: 100 };
     hapusSimpanan();
     // Sesi yang habis sendiri cukup mengetik password lagi.
     if (idTerakhir) try { localStorage.setItem(KUNCI_ID, idTerakhir); } catch (_) { /* tidak wajib */ }
@@ -141,7 +143,7 @@
 
   async function muatRiwayat() {
     try {
-      riwayat = (await kirim("riwayat")).riwayat;
+      riwayat = (await kirim("riwayat", { jumlah: saringRiwayat.jumlah })).riwayat;
       galatMuat = "";
     } catch (err) {
       if (err.kode === "SESI") return keluar(err.message);
@@ -166,7 +168,7 @@
     masuk: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     turun: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     toga: '<path d="M2 9.5L12 5l10 4.5L12 14z"/><path d="M6 11.5V16c2 2 10 2 12 0v-4.5M21 10v5"/>',
-    cetak: '<path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/>',
+    unduh: '<path d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15"/>',
     kunci: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     tambah: '<path d="M12 5v14M5 12h14"/>',
     cari: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'
@@ -333,7 +335,8 @@
           ${t.lebih > 0 ? `<span class="sisa">Lebih bayar ${rp(t.lebih)}</span>` : ""}</div>
         <div class="kanan">${lencana(t)}
         ${admin && !t.bebas ? `<div class="aksi">
-          ${t.dibayar > 0 ? `<button type="button" class="bahaya" data-aksi="hapusBayar" ${kunci}>Hapus</button>` : ""}
+          ${t.dibayar > 0 ? `<button type="button" class="bahaya" data-aksi="hapusBayar" ${kunci}>Hapus</button>
+            ${bisaUbah() ? `<button type="button" class="kedua" data-aksi="ubahBayar" ${kunci}>Ubah</button>` : ""}` : ""}
           ${bisaDibayar(t) ? `<button type="button" class="kedua" data-aksi="bayar" ${kunci}>Catat bayar</button>` : ""}
         </div>` : ""}</div>
       </div>
@@ -382,7 +385,7 @@
   /** Uang masuk dan keluar kas: iuran bulanan ditambah transaksi KAS_KELAS, sama seperti saldo di spreadsheet. */
   function arusKas() {
     const iuran = data.siswa.flatMap((s) => s.iuran.filter((t) => t.dibayar > 0)
-      .map((t) => ({ tanggal: t.tanggal, nama: "Iuran " + t.nama, siapa: s.nama, masuk: t.dibayar, keluar: 0 })));
+      .map((t) => ({ tanggal: t.tanggal, nama: "Iuran " + t.nama, siapa: s.nama, masuk: t.dibayar, keluar: 0, iuran: true })));
     const kas = data.kas.transaksi.map((t) =>
       ({ tanggal: t.tanggal, nama: t.keterangan || "(Tanpa keterangan)", siapa: "Kas kelas", masuk: t.masuk, keluar: t.keluar }));
     return kas.concat(iuran).sort(terbaru);
@@ -395,12 +398,65 @@
   const enamBulan = (arus, akhir) => [-5, -4, -3, -2, -1, 0].map((n) => rekapBulan(arus, geserBulan(akhir, n)));
   const bulanIni = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
 
+  /* ---------- Buku kas ---------- */
+
+  // Periode berupa bulan (202612) atau tahun awal dari tahun ajaran (2026 = Juli 2026 sampai Juni 2027).
+  const tahunAjaran = (bulan) => Math.floor(geserBulan(bulan, -6) / 100);
+  const namaPeriode = (p) => (p > 9999 ? namaBulan(p) : "Tahun ajaran " + p + "/" + (p + 1));
+
+  /** Menyusun buku kas satu periode: per bulan, urut tanggal, dengan saldo berjalan. */
+  function bukuKas(periode, perSiswa) {
+    const arus = arusKas().filter((t) => bulanDari(t.tanggal));
+    const terakhir = Math.max(bulanIni(), ...arus.map((t) => bulanDari(t.tanggal)));
+    const setahun = periode <= 9999;
+    const dari = setahun ? periode * 100 + 7 : periode;
+    const sampai = setahun ? Math.min(periode * 100 + 106, terakhir) : periode;
+    const isi = arus.filter((t) => bulanDari(t.tanggal) >= dari && bulanDari(t.tanggal) <= sampai);
+    const bersih = (daftar) => daftar.reduce((n, t) => n + t.masuk - t.keluar, 0);
+    // Dihitung mundur dari saldo sekarang, jadi transaksi tanpa tanggal ikut di saldo awal.
+    const saldoAwal = data.kas.saldo - bersih(arus.filter((t) => bulanDari(t.tanggal) >= dari));
+    const bulan = [];
+    let saldo = saldoAwal;
+    for (let b = isi.length ? Math.min(...isi.map((t) => bulanDari(t.tanggal))) : sampai; b <= sampai; b = geserBulan(b, 1)) {
+      const r = rekapBulan(isi, b);
+      const awal = saldo;
+      const baris = barisBuku(r.isi, perSiswa).map((t) => ({ ...t, saldo: saldo += t.masuk - t.keluar }));
+      bulan.push({ bulan: b, masuk: r.masuk, keluar: r.keluar, saldoAwal: awal, saldoAkhir: saldo, baris });
+    }
+    const thn = setahun ? periode : tahunAjaran(periode);
+    const kelas = (CFG.KELAS_LAMA || {})[thn + "/" + (thn + 1)] || CFG.KELAS;
+    return { nama: namaPeriode(periode), kelas, setahun, saldoAwal, saldoAkhir: saldo, bulan,
+      masuk: isi.reduce((n, t) => n + t.masuk, 0), keluar: isi.reduce((n, t) => n + t.keluar, 0),
+      tanpaTanggal: data.kas.saldo - bersih(arus) };
+  }
+
+  /** Urut tanggal, pemasukan dulu. Iuran bulan yang sama di hari yang sama digabung, kecuali diminta per siswa. */
+  function barisBuku(isi, perSiswa) {
+    const hasil = [];
+    const gabungan = new Map();
+    for (const t of isi) {
+      const kunci = urutan(t.tanggal) + t.nama;
+      if (!t.iuran || perSiswa) {
+        hasil.push({ tanggal: t.tanggal, uraian: t.iuran ? t.nama + ", " + t.siapa : t.nama, masuk: t.masuk, keluar: t.keluar });
+      } else if (gabungan.has(kunci)) {
+        gabungan.get(kunci).masuk += t.masuk;
+        gabungan.get(kunci).siswa += 1;
+      } else {
+        const baru = { tanggal: t.tanggal, uraian: t.nama, masuk: t.masuk, keluar: 0, siswa: 1 };
+        gabungan.set(kunci, baru);
+        hasil.push(baru);
+      }
+    }
+    return hasil.map((t) => (t.siswa ? { ...t, uraian: `${t.uraian} (${t.siswa} siswa)` } : t))
+      .sort((a, b) => urutan(a.tanggal) - urutan(b.tanggal) || (a.keluar > 0) - (b.keluar > 0) || a.uraian.localeCompare(b.uraian, "id", { numeric: true }));
+  }
+
   const ringkas = (n) => n >= 1e6 ? (n / 1e6).toLocaleString("id-ID") + " jt" : n >= 1e3 ? (n / 1e3).toLocaleString("id-ID") + " rb" : String(n);
 
   /** Grafik batang masuk dan keluar per bulan, lengkap dengan tabel angkanya. */
   function grafik(rekap) {
     const maks = Math.max(...rekap.map((r) => Math.max(r.masuk, r.keluar)));
-    if (!maks) return kosong("Belum ada transaksi dalam enam bulan ini.");
+    if (!maks) return kosong("Belum ada transaksi dalam periode ini.");
     const pangkat = 10 ** Math.floor(Math.log10(maks / 4));
     const langkah = [1, 2, 2.5, 5, 10].map((k) => k * pangkat).find((k) => k * 4 >= maks);
     const jenjang = Array.from({ length: Math.ceil(maks / langkah) + 1 }, (_, i) => i * langkah);
@@ -416,7 +472,7 @@
           <span class="balon"><b>${namaBulan(r.bulan)}</b><span><i class="w-masuk"></i>${rp(r.masuk)}</span><span><i class="w-keluar"></i>${rp(r.keluar)}</span></span>
         </div>`).join("")}</div>
       </div>
-      <div class="sumbu" aria-hidden="true">${rekap.map((r) => `<span>${label(r)}</span>`).join("")}</div>
+      <div class="sumbu ${rekap.length > 6 ? "padat" : ""}" aria-hidden="true">${rekap.map((r) => `<span>${label(r)}</span>`).join("")}</div>
       <details><summary>Lihat angka</summary><table><thead><tr><th>Bulan</th><th>Pemasukan</th><th>Pengeluaran</th></tr></thead>
         <tbody>${rekap.map((r) => `<tr><td>${namaBulan(r.bulan)}</td><td>${rp(r.masuk)}</td><td>${rp(r.keluar)}</td></tr>`).join("")}</tbody></table></details>
     </div>`;
@@ -503,7 +559,7 @@
     const belum = data.siswa.filter((s) => s.totalSisa > 0).sort((a, b) => b.totalSisa - a.totalSisa);
     const tunggakan = belum.reduce((n, s) => n + s.totalSisa, 0);
     const lunas = data.siswa.length - belum.length;
-    return `${serverBaru() ? "" : pesanServer()}${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
+    return `${bisaUbah() ? "" : pesanServer()}${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
       <div class="dua">
         <section>${kepalaBagian("Keuangan enam bulan", "laporan", "Laporan")}${grafik(enamBulan(arus, bulanIni()))}</section>
         <section>${kepalaBagian("Transaksi terbaru", "laporan")}${arus.length ? `<ul class="kartu daftar">${arus.slice(0, 5).map(barisArus).join("")}</ul>` : kosong("Belum ada transaksi.")}</section>
@@ -562,7 +618,8 @@
   let pilihan = pilihanBaru("");
 
   const serverBaru = () => data.versi >= 2;
-  const pesanServer = () => `<div class="info">Fitur tagihan dan bayar sekaligus menunggu server diperbarui. Ganti isi Code.gs dengan versi terbaru,
+  const bisaUbah = () => data.versi >= 3; // mengubah transaksi dan memilih tanggal
+  const pesanServer = () => `<div class="info">Sebagian fitur, seperti mengubah transaksi, menunggu server diperbarui. Ganti isi Code.gs dengan versi terbaru,
     lalu pilih Terapkan &gt; Kelola deployment &gt; Edit &gt; Versi baru.</div>`;
 
   function pilihanUntuk(halaman) {
@@ -709,50 +766,95 @@
   function halKas() {
     const k = data.kas;
     return `${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
-      <p class="redup kecil">Pemasukan terdiri dari iuran bulanan ${rp(k.saldoAwal)} dan pemasukan lain ${rp(k.masuk)}.</p>
+      <p class="redup kecil">Pemasukan terdiri dari iuran bulanan ${rp(k.saldoAwal)} dan pemasukan lain ${rp(k.masuk)}. Iuran diubah dari halaman siswanya.</p>
       <div class="kepala-bagian"><h2>Transaksi kas</h2><button type="button" class="utama" data-aksi="inputKas">${ikon("tambah")}Tambah</button></div>
       ${k.transaksi.length ? `<ul class="kartu daftar">${k.transaksi.map((t) => `<li><div class="lajur">
         <span class="bundar ${t.keluar > 0 ? "keluar" : "masuk"}">${ikon(t.keluar > 0 ? "turun" : "masuk")}</span>
-        <div class="tumbuh"><b>${esc(t.keterangan || "(Tanpa keterangan)")}</b><span class="redup">${esc(t.tanggal)}</span></div>
+        <div class="tumbuh"><b>${esc(t.keterangan || "(Tanpa keterangan)")}</b><span class="redup">${esc(t.tanggal || "Tanpa tanggal")}</span></div>
         <div class="kanan"><span class="nominal ${t.keluar > 0 ? "kurang" : "tambah"}">${t.keluar > 0 ? "-" + rp(t.keluar) : "+" + rp(t.masuk)}</span>
-        <button type="button" class="bahaya" data-aksi="hapusKas" data-baris="${t.baris}" aria-label="Hapus ${esc(t.keterangan)}">Hapus</button></div></div></li>`).join("")}</ul>`
+        <div class="aksi"><button type="button" class="bahaya" data-aksi="hapusKas" data-baris="${t.baris}" aria-label="Hapus ${esc(t.keterangan)}">Hapus</button>
+        ${bisaUbah() ? `<button type="button" class="kedua" data-aksi="ubahKas" data-baris="${t.baris}" aria-label="Ubah ${esc(t.keterangan)}">Ubah</button>` : ""}</div></div></div></li>`).join("")}</ul>`
         : kosong("Belum ada transaksi.")}`;
   }
 
-  let bulanLaporan = 0;
+  let laporan = { periode: 0, perSiswa: false };
 
   function halLaporan() {
     const arus = arusKas();
-    const ada = [...new Set(arus.map((t) => bulanDari(t.tanggal)).filter(Boolean))];
-    const pilihan = [...new Set([bulanIni(), ...ada])].sort((a, b) => b - a);
-    if (!pilihan.includes(bulanLaporan)) bulanLaporan = ada.length ? Math.max(...ada) : bulanIni();
-    const r = rekapBulan(arus, bulanLaporan);
-    // Saldo akhir bulan = saldo sekarang dikurangi semua pergerakan setelah bulan itu.
-    const saldoAkhir = arus.filter((t) => bulanDari(t.tanggal) > bulanLaporan).reduce((n, t) => n - t.masuk + t.keluar, data.kas.saldo);
-    const tanpaTanggal = data.kas.saldo - arus.filter((t) => bulanDari(t.tanggal)).reduce((n, t) => n + t.masuk - t.keluar, 0);
+    const ada = arus.map((t) => bulanDari(t.tanggal)).filter(Boolean);
+    const unik = (daftar) => [...new Set(daftar)].sort((a, b) => b - a);
+    const bulan = unik([bulanIni(), ...ada]);
+    const tahun = unik(bulan.map(tahunAjaran));
+    if (!bulan.concat(tahun).includes(laporan.periode)) laporan.periode = ada.length ? Math.max(...ada) : bulanIni();
+    const periode = laporan.periode;
+    const b = bukuKas(periode, laporan.perSiswa);
+    const thn = b.setahun ? periode : tahunAjaran(periode);
+    const opsi = (daftar) => daftar.map((p) => `<option value="${p}" ${p === periode ? "selected" : ""}>${namaPeriode(p)}</option>`).join("");
+    const setahunPenuh = Array.from({ length: 12 }, (_, i) => rekapBulan(arus, geserBulan(thn * 100 + 7, i)));
     return `
-      <div class="kop"><span>${LOGO}</span><div><b>Laporan Keuangan ${esc(CFG.KELAS)}</b>${esc(CFG.MADRASAH)}, Tahun ${esc(CFG.TAHUN)}<br>${namaBulan(bulanLaporan)}</div></div>
-      <div class="alat"><select id="bulan" aria-label="Pilih bulan">${pilihan.map((b) =>
-        `<option value="${b}" ${b === bulanLaporan ? "selected" : ""}>${namaBulan(b)}</option>`).join("")}</select>
-        <button type="button" class="utama" data-aksi="cetak">${ikon("cetak")}Cetak / simpan PDF</button></div>
-      ${petakKas(r.masuk, r.keluar, saldoAkhir, "Saldo akhir bulan")}
-      ${tanpaTanggal ? `<p class="redup kecil">Transaksi senilai ${rp(tanpaTanggal)} tidak bertanggal atau tanggalnya keliru di spreadsheet, jadi hanya dihitung dalam saldo.</p>` : ""}
-      <section class="tanpa-cetak">${kepalaBagian("Enam bulan sampai " + namaBulan(bulanLaporan))}${grafik(enamBulan(arus, bulanLaporan))}</section>
-      <section>${kepalaBagian("Rincian " + namaBulan(bulanLaporan))}
-        ${r.isi.length ? `<div class="kartu gulung"><table class="rincian"><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Pemasukan</th><th>Pengeluaran</th></tr></thead>
-          <tbody>${r.isi.map((t) => `<tr><td>${esc(t.tanggal)}</td><td>${esc(t.nama)}<span class="redup">${esc(t.siapa)}</span></td>
-            <td>${t.masuk ? rp(t.masuk) : ""}</td><td>${t.keluar ? rp(t.keluar) : ""}</td></tr>`).join("")}</tbody>
-          <tfoot><tr><td colspan="2">Jumlah</td><td>${rp(r.masuk)}</td><td>${rp(r.keluar)}</td></tr></tfoot></table></div>`
-        : kosong("Tidak ada transaksi di bulan ini.")}</section>
-      <div class="ttd">Magetan, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}<br>Wali Kelas<b>${esc(CFG.WALI_KELAS)}</b></div>`;
+      <div class="alat"><select id="periode" aria-label="Pilih periode"><optgroup label="Satu tahun ajaran">${opsi(tahun)}</optgroup><optgroup label="Per bulan">${opsi(bulan)}</optgroup></select>
+        ${b.setahun ? "" : `<button type="button" class="kedua" data-aksi="unduhPdf" data-periode="${periode}">${ikon("unduh")}PDF ${namaBulan(periode)}</button>`}
+        <button type="button" class="utama" data-aksi="unduhPdf" data-periode="${thn}">${ikon("unduh")}PDF 1 tahun ${thn}/${thn + 1}</button></div>
+      ${petakKas(b.masuk, b.keluar, b.saldoAkhir, "Saldo akhir")}
+      ${b.tanpaTanggal ? `<p class="redup kecil">Transaksi senilai ${rp(b.tanpaTanggal)} tidak bertanggal atau tanggalnya keliru, jadi masuk ke saldo awal. Perbaiki tanggalnya lewat tombol Ubah.</p>` : ""}
+      <section>${kepalaBagian("Buku kas " + (b.setahun ? "tahun ajaran " + thn + "/" + (thn + 1) : namaBulan(periode)))}
+        <label class="centang"><input type="checkbox" id="perSiswa" ${laporan.perSiswa ? "checked" : ""}><span>Tampilkan iuran per siswa</span></label>
+        ${tabelBuku(b)}</section>
+      ${b.setahun ? `<section>${kepalaBagian("Rekap per bulan")}${tabelRekap(b)}</section>` : ""}
+      <section>${b.setahun ? kepalaBagian("Grafik satu tahun") + grafik(setahunPenuh)
+        : kepalaBagian("Enam bulan sampai " + namaBulan(periode)) + grafik(enamBulan(arus, periode))}</section>`;
+  }
+
+  const nominal = (n) => (n ? (n < 0 ? "-" : "") + Math.abs(n).toLocaleString("id-ID") : "");
+  const saldoBuku = (n) => nominal(n) || "0";
+  const kepalaBuku = (awal) => `<thead><tr>${awal}<th>Pemasukan</th><th>Pengeluaran</th><th>Saldo</th></tr></thead>`;
+  const kakiBuku = (awal, b) => `<tfoot><tr>${awal}<td>${saldoBuku(b.masuk)}</td><td>${saldoBuku(b.keluar)}</td><td>${saldoBuku(b.saldoAkhir)}</td></tr></tfoot>`;
+
+  function tabelBuku(b) {
+    const polos = (gaya, nama, saldo) => `<tr class="${gaya}"><td></td><td>${nama}</td><td></td><td></td><td>${saldo}</td></tr>`;
+    return `<div class="kartu gulung"><table class="buku">${kepalaBuku("<th>Tanggal</th><th>Uraian</th>")}
+      <tbody>${polos("pindahan", "Saldo awal", saldoBuku(b.saldoAwal))}
+      ${b.bulan.map((m) => (b.setahun ? polos("bulan", namaBulan(m.bulan), "") : "") + (m.baris.length ? m.baris.map((t) => `<tr><td>${esc(t.tanggal)}</td>
+        <td>${esc(t.uraian)}<span class="tgl">${esc(t.tanggal)}</span></td><td>${nominal(t.masuk)}</td><td>${nominal(t.keluar)}</td><td>${saldoBuku(t.saldo)}</td></tr>`).join("")
+        : `<tr><td></td><td class="redup">Tidak ada transaksi</td><td></td><td></td><td>${saldoBuku(m.saldoAkhir)}</td></tr>`)).join("")}</tbody>
+      ${kakiBuku("<td></td><td>Jumlah</td>", b)}</table></div>
+      <p class="redup kecil">Angka dalam rupiah. Isinya iuran bulanan dan transaksi kas; tagihan lain tidak termasuk kas.</p>`;
+  }
+
+  const tabelRekap = (b) => `<div class="kartu gulung"><table class="buku rekap">${kepalaBuku("<th>Bulan</th>")}
+    <tbody>${b.bulan.map((m) => `<tr><td>${namaBulan(m.bulan)}</td><td>${saldoBuku(m.masuk)}</td><td>${saldoBuku(m.keluar)}</td><td>${saldoBuku(m.saldoAkhir)}</td></tr>`).join("")}</tbody>
+    ${kakiBuku("<td>Jumlah</td>", b)}</table></div>`;
+
+  // Pembuat PDF berukuran besar, jadi baru dimuat saat tombolnya ditekan.
+  let pembuatPdf = null;
+  const muatSkrip = (src) => new Promise((ya, gagal) => {
+    const el = document.createElement("script");
+    el.src = src;
+    el.onload = ya;
+    el.onerror = () => { el.remove(); gagal(new Error("Pembuat PDF gagal dimuat. Periksa internet Anda, lalu coba lagi.")); };
+    document.head.append(el);
+  });
+  function siapkanPdf() {
+    if (!pembuatPdf) {
+      pembuatPdf = muatSkrip("lib/jspdf.umd.min.js").then(() => muatSkrip("lib/jspdf.plugin.autotable.min.js")).then(() => muatSkrip("buku-pdf.js"));
+      pembuatPdf.catch(() => { pembuatPdf = null; });
+    }
+    return pembuatPdf;
   }
 
   function halRiwayat() {
     if (!riwayat) return galatMuat ? "" : kosong("Memuat riwayat...");
-    return `<section>${kepalaBagian("100 aktivitas terakhir")}${riwayat.length ? `<ul class="kartu daftar">${riwayat.map((r) => `<li><div class="lajur">
+    const { jenis, jumlah } = saringRiwayat;
+    const tampil = riwayat.filter((r) => jenis === "semua" || r.jenis === jenis);
+    const pilih = [["semua", "Semua"], ["admin", "Admin"], ["wali", "Wali murid"]];
+    return `<div class="saring"><div class="baris" role="group" aria-label="Saring riwayat">${pilih.map(([k, n]) =>
+        `<button type="button" class="pil" data-aksi="saringRiwayat" data-nilai="${k}" aria-pressed="${jenis === k}">${n}</button>`).join("")}</div></div>
+      ${tampil.length ? `<ul class="kartu daftar">${tampil.map((r) => `<li><div class="lajur">
       <span class="bundar ${r.jenis === "admin" ? "masuk" : "netral"}">${ikon(r.jenis === "admin" ? "toga" : "profil")}</span>
       <div class="tumbuh"><b>${esc(r.teks)}</b><span class="redup">${esc(r.waktu)}, ${r.jenis === "admin" ? "admin" : "wali murid"}</span></div></div></li>`).join("")}</ul>`
-      : kosong("Belum ada aktivitas.")}</section>`;
+      : kosong("Belum ada aktivitas.")}
+      ${bisaUbah() && riwayat.length >= jumlah && jumlah < 2000 ? `<button type="button" class="kedua penuh" data-aksi="riwayatLagi">Muat lebih banyak</button>` : ""}
+      <p class="redup kecil jarak">Semua riwayat tersimpan di spreadsheet, sheet LOG_ADMIN dan LOG_AKTIVITAS.</p>`;
   }
 
   /* ---------- Dialog ---------- */
@@ -833,20 +935,44 @@
     return nama;
   }
 
+  const isoHariIni = () => {
+    const d = new Date();
+    return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  const isoDari = (tgl) => (urutan(tgl) ? tgl.slice(6, 10) + "-" + tgl.slice(3, 5) + "-" + tgl.slice(0, 2) : "");
+
+  /** Isian tanggal, hanya bila server sudah mendukungnya. */
+  const isianTanggal = (nama, nilai) => (bisaUbah()
+    ? `<label for="tanggal">${nama}</label><input id="tanggal" name="tanggal" type="date" min="2020-01-01" max="${isoHariIni()}" value="${nilai}">` : "");
+  const bacaTanggal = (f) => (f.elements.tanggal && f.elements.tanggal.value ? { tanggal: f.elements.tanggal.value } : {});
+
+  const isianKas = (t) => `<div class="pilihan"><label><input type="radio" name="arah" value="masuk" ${t.masuk ? "checked" : ""}><span>Pemasukan</span></label>
+      <label><input type="radio" name="arah" value="keluar" ${t.masuk ? "" : "checked"}><span>Pengeluaran</span></label></div>
+    ${isianTanggal("Tanggal", isoDari(t.tanggal))}
+    <label for="ket">Keterangan</label><input id="ket" name="ket" maxlength="200" autocomplete="off" value="${esc(t.keterangan)}">
+    <label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" inputmode="numeric" autocomplete="off" value="${nominal(t.masuk || t.keluar)}">`;
+  function bacaIsianKas(f) {
+    if (!f.ket.value.trim()) throw new Error("Isi keterangan transaksi.");
+    return { ...bacaTanggal(f), arah: f.arah.value, keterangan: f.ket.value.trim(), nominal: wajibNominal(f.nominal) };
+  }
+  const cariKas = (el) => data.kas.transaksi.find((x) => x.baris === Number(el.dataset.baris));
+  const sebagaiKunci = (t) => ({ baris: t.baris, tanggal: t.tanggal, keterangan: t.keterangan, masuk: t.masuk, keluar: t.keluar });
+
   function dialogBayar(s, t, jenis) {
     const sisa = kurang(t);
     bukaDialog({
       judul: t.diAwal ? "Catat iuran di awal" : "Catat pembayaran",
       isi: `<p>${esc(s.nama)}<br><b>${esc(t.nama)}</b>${t.total ? `, ${t.diAwal ? "iuran" : "sisa"} ${rp(sisa)}` : ""}</p>
         <label for="nominal">Nominal (Rp)</label>
-        <input id="nominal" name="nominal" inputmode="numeric" autocomplete="off" value="${sisa ? sisa.toLocaleString("id-ID") : ""}">`,
+        <input id="nominal" name="nominal" inputmode="numeric" autocomplete="off" value="${nominal(sisa)}">
+        ${isianTanggal("Tanggal bayar", isoHariIni())}`,
       tombol: "Simpan",
       berhasil: "Pembayaran tersimpan.",
       siap: (f) => formatNominal(f.nominal),
       simpan: (f) => {
         const n = wajibNominal(f.nominal);
         if (t.total && n > sisa) throw new Error("Nominal melebihi sisa tagihan (" + rp(sisa) + ").");
-        return kirim("bayar", rincianBayar(s, t, jenis, n));
+        return kirim("bayar", { ...rincianBayar(s, t, jenis, n), ...bacaTanggal(f) });
       }
     });
   }
@@ -862,7 +988,29 @@
         <button type="button" class="utama penuh" data-aksi="tutupDialog">Tutup</button></div>`;
       dialog.showModal();
     },
-    cetak: () => print(),
+    async unduhPdf(el) {
+      el.disabled = true;
+      try {
+        const buku = bukuKas(Number(el.dataset.periode), laporan.perSiswa);
+        await siapkanPdf();
+        await window.EWALID_PDF(buku, { cfg: CFG, namaBulan });
+        pesan("PDF selesai dibuat.");
+      } catch (err) {
+        pesan(err.message);
+      } finally {
+        el.disabled = false;
+      }
+    },
+    saringRiwayat(el) {
+      saringRiwayat.jenis = el.dataset.nilai;
+      gambar();
+    },
+    riwayatLagi(el) {
+      el.disabled = true;
+      el.textContent = "Memuat...";
+      saringRiwayat.jumlah = Math.min(2000, saringRiwayat.jumlah + 200);
+      muatRiwayat();
+    },
     pilihSemua() {
       const semua = rute()[0] === "tagihan" ? tagihanTerbuka().belum.map((x) => x.s.nis) : daftarBayar(siswaTerbuka()).tertagih.map((t) => t.kunci);
       const penuh = semua.every((k) => pilihan.centang.has(k));
@@ -878,10 +1026,10 @@
       bukaDialog({
         judul: "Simpan pembayaran?",
         isi: `<p><b>${esc(s.nama)}</b></p><dl>${hasil.map((a) => `<div><dt>${esc(a.t.nama)}<br><span class="kecil">${a.nominal === kurang(a.t) ? "Lunas" : "Sebagian"}</span></dt><dd>${rp(a.nominal)}</dd></div>`).join("")}
-          <div><dt>Jumlah</dt><dd>${rp(jumlah)}</dd></div>${kembali ? `<div><dt>Kembalian</dt><dd>${rp(kembali)}</dd></div>` : ""}</dl>`,
+          <div><dt>Jumlah</dt><dd>${rp(jumlah)}</dd></div>${kembali ? `<div><dt>Kembalian</dt><dd>${rp(kembali)}</dd></div>` : ""}</dl>${isianTanggal("Tanggal bayar", isoHariIni())}`,
         tombol: "Simpan",
         berhasil: `Pembayaran ${rp(jumlah)} tersimpan.`,
-        simpan: () => kirim("bayarBanyak", { daftar: hasil.map((a) => rincianBayar(s, a.t, a.t.jenis, a.nominal)) }),
+        simpan: (f) => kirim("bayarBanyak", { ...bacaTanggal(f), daftar: hasil.map((a) => rincianBayar(s, a.t, a.t.jenis, a.nominal)) }),
         sesudah: () => { pilihan = pilihanBaru(""); location.hash = "siswa/" + encodeURIComponent(s.nis); }
       });
     },
@@ -891,10 +1039,10 @@
       const jumlah = dipilih.reduce((n, x) => n + x.t.sisa, 0);
       bukaDialog({
         judul: `Tandai ${dipilih.length} siswa lunas?`,
-        isi: `<p><b>${esc(r.nama)}</b>, jumlah ${rp(jumlah)}</p><p class="redup nama-nama">${dipilih.map((x) => esc(x.s.nama)).join(", ")}</p>`,
+        isi: `<p><b>${esc(r.nama)}</b>, jumlah ${rp(jumlah)}</p><p class="redup nama-nama">${dipilih.map((x) => esc(x.s.nama)).join(", ")}</p>${isianTanggal("Tanggal bayar", isoHariIni())}`,
         tombol: "Simpan",
         berhasil: `${dipilih.length} pembayaran tersimpan.`,
-        simpan: () => kirim("bayarBanyak", { daftar: dipilih.map((x) => rincianBayar(x.s, x.t, r.jenis, x.t.sisa)) }),
+        simpan: (f) => kirim("bayarBanyak", { ...bacaTanggal(f), daftar: dipilih.map((x) => rincianBayar(x.s, x.t, r.jenis, x.t.sisa)) }),
         sesudah: () => { pilihan = pilihanBaru(""); }
       });
     },
@@ -992,6 +1140,19 @@
       const s = siswaTerbuka();
       dialogBayar(s, { ...bulanDepan(s), dibayar: 0, diAwal: true }, "iuran");
     },
+    ubahBayar(el) {
+      const { s, t, isi } = cariTagihan(el);
+      bukaDialog({
+        judul: "Ubah pembayaran",
+        isi: `<p>${esc(s.nama)}<br><b>${esc(t.nama)}</b>${t.total ? `, tagihan ${rp(t.total)}` : ""}</p>
+          <label for="nominal">Jumlah yang sudah dibayar (Rp)</label><input id="nominal" name="nominal" inputmode="numeric" autocomplete="off" value="${nominal(t.dibayar)}">
+          ${isianTanggal("Tanggal bayar", isoDari(t.tanggal))}`,
+        tombol: "Simpan",
+        berhasil: "Pembayaran diubah.",
+        siap: (f) => formatNominal(f.nominal),
+        simpan: (f) => kirim("ubahBayar", { ...isi, tanggalLama: t.tanggal, nominal: wajibNominal(f.nominal), ...bacaTanggal(f) })
+      });
+    },
     hapusBayar(el) {
       const { s, t, isi } = cariTagihan(el);
       bukaDialog({
@@ -1007,28 +1168,33 @@
       const idKirim = Date.now() + "-" + Math.random().toString(36).slice(2);
       bukaDialog({
         judul: "Tambah transaksi kas",
-        isi: `<div class="pilihan"><label><input type="radio" name="arah" value="masuk"><span>Pemasukan</span></label>
-          <label><input type="radio" name="arah" value="keluar" checked><span>Pengeluaran</span></label></div>
-          <label for="ket">Keterangan</label><input id="ket" name="ket" maxlength="200" autocomplete="off">
-          <label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" inputmode="numeric" autocomplete="off">`,
+        isi: isianKas({ masuk: 0, keluar: 0, keterangan: "", tanggal: new Date().toLocaleDateString("en-GB") }),
         tombol: "Simpan",
         berhasil: "Transaksi tersimpan.",
         siap: (f) => formatNominal(f.nominal),
-        simpan: (f) => {
-          if (!f.ket.value.trim()) throw new Error("Isi keterangan transaksi.");
-          return kirim("inputKas", { idKirim, arah: f.arah.value, keterangan: f.ket.value.trim(), nominal: wajibNominal(f.nominal) });
-        }
+        simpan: (f) => kirim("inputKas", { idKirim, ...bacaIsianKas(f) })
+      });
+    },
+    ubahKas(el) {
+      const t = cariKas(el);
+      bukaDialog({
+        judul: "Ubah transaksi kas",
+        isi: isianKas(t),
+        tombol: "Simpan",
+        berhasil: "Transaksi diubah.",
+        siap: (f) => formatNominal(f.nominal),
+        simpan: (f) => kirim("ubahKas", { ...sebagaiKunci(t), baru: bacaIsianKas(f) })
       });
     },
     hapusKas(el) {
-      const t = data.kas.transaksi.find((x) => x.baris === Number(el.dataset.baris));
+      const t = cariKas(el);
       bukaDialog({
         judul: "Hapus transaksi?",
         isi: `<p><b>${esc(t.keterangan)}</b><br>${esc(t.tanggal)}, ${rp(t.masuk || t.keluar)}</p>`,
         tombol: "Hapus",
         bahaya: true,
         berhasil: "Transaksi dihapus.",
-        simpan: () => kirim("hapusKas", { baris: t.baris, tanggal: t.tanggal, keterangan: t.keterangan, masuk: t.masuk, keluar: t.keluar })
+        simpan: () => kirim("hapusKas", sebagaiKunci(t))
       });
     }
   };
@@ -1055,7 +1221,8 @@
       pilihan.centang[e.target.checked ? "add" : "delete"](e.target.dataset.pilih);
       hitungUlang();
     }
-    if (e.target.id === "bulan") { bulanLaporan = Number(e.target.value); gambar(); $("#bulan").focus(); }
+    if (e.target.id === "periode") { laporan.periode = Number(e.target.value); gambar(); $("#periode").focus(); }
+    if (e.target.id === "perSiswa") { laporan.perSiswa = e.target.checked; gambar(); $("#perSiswa").focus(); }
   });
   document.addEventListener("input", (e) => {
     if (e.target.id === "uang") {

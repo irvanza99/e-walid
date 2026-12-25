@@ -4,6 +4,8 @@
   const CFG = window.EWALID;
   const DEMO = !CFG.API_URL;
   const KUNCI = DEMO ? "ewalid-demo" : "ewalid-sesi";
+  const KUNCI_DATA = KUNCI + "-data";
+  const KUNCI_ID = KUNCI + "-id";
   const $ = (s, akar) => (akar || document).querySelector(s);
   const app = $("#app");
   const dialog = $("#dialog");
@@ -23,18 +25,36 @@
   const rp = (n) => (n < 0 ? "-" : "") + "Rp" + Math.abs(Math.round(n)).toLocaleString("id-ID");
   const angka = (t) => Number(String(t).replace(/\D/g, ""));
 
+  // "Tetap masuk" memakai localStorage; tanpa itu sesi hanya hidup selama tab terbuka.
   function bacaSesi() {
-    try { return JSON.parse(localStorage.getItem(KUNCI)); } catch (_) { return null; }
+    for (const gudang of ["localStorage", "sessionStorage"]) {
+      try {
+        const isi = JSON.parse(window[gudang].getItem(KUNCI));
+        if (isi) return isi;
+      } catch (_) { /* penyimpanan diblokir atau isinya rusak */ }
+    }
+    return null;
   }
   function simpanSesi() {
-    try { localStorage.setItem(KUNCI, JSON.stringify(sesi)); } catch (_) { /* mode privat: sesi hilang saat ditutup */ }
+    try { (sesi.ingat === false ? sessionStorage : localStorage).setItem(KUNCI, JSON.stringify(sesi)); } catch (_) { /* mode privat */ }
+  }
+  function hapusSimpanan() {
+    for (const gudang of ["localStorage", "sessionStorage"]) {
+      for (const k of [KUNCI, KUNCI_DATA, KUNCI_ID]) {
+        try { window[gudang].removeItem(k); } catch (_) { /* tidak ada yang tersimpan */ }
+      }
+    }
   }
   function keluar(alasan) {
+    const idTerakhir = alasan && sesi && sesi.ingat ? sesi.id : "";
     sesi = data = riwayat = null;
+    pilihan = pilihanBaru("");
     segar = false;
     galatMuat = "";
     filter = { cari: "", status: "semua" };
-    try { localStorage.removeItem(KUNCI); } catch (_) { /* tidak ada yang tersimpan */ }
+    hapusSimpanan();
+    // Sesi yang habis sendiri cukup mengetik password lagi.
+    if (idTerakhir) try { localStorage.setItem(KUNCI_ID, idTerakhir); } catch (_) { /* tidak wajib */ }
     if (dialog.open) dialog.close();
     history.replaceState(null, "", location.pathname);
     gambar();
@@ -84,11 +104,19 @@
     data = baru;
     segar = true;
     galatMuat = "";
-    // Hanya data milik wali murid sendiri yang disimpan di perangkat, untuk dibuka saat offline.
+    if (baru.token) {
+      sesi.token = baru.token; // sesi diperpanjang server
+      delete baru.token;
+      simpanSesi();
+    }
     if (sesi.peran === "wali") {
+      // Data wali murid disimpan di perangkat, untuk dibuka saat offline.
       sesi.data = baru;
       sesi.waktu = Date.now();
       simpanSesi();
+    } else {
+      // Data satu kelas hanya disimpan selama tab terbuka, supaya halaman langsung tampil saat dimuat ulang.
+      try { sessionStorage.setItem(KUNCI_DATA, JSON.stringify(baru)); } catch (_) { /* tidak wajib */ }
     }
   }
 
@@ -105,7 +133,10 @@
       if (err.kode === "SESI") return keluar(err.message);
       galatMuat = err.message;
     }
+    // Isian yang sedang diketik tetap terpilih setelah halaman digambar ulang.
+    const aktif = document.activeElement && document.activeElement.id;
     gambar();
+    if (["uang", "cari"].includes(aktif) && $("#" + aktif)) $("#" + aktif).focus();
   }
 
   async function muatRiwayat() {
@@ -155,14 +186,9 @@
 
   /* ---------- Login ---------- */
 
-  let peranDipilih = "wali";
-  const TEKS_PERAN = {
-    admin: { label: "ID admin", bantuan: "Lupa password? Buat ulang dari menu E-Walid di spreadsheet." },
-    wali: { label: "ID siswa", bantuan: "Lupa password? Hubungi wali kelas." }
-  };
-
   function gambarLogin() {
-    const t = TEKS_PERAN[peranDipilih];
+    let idTerakhir = "";
+    try { idTerakhir = localStorage.getItem(KUNCI_ID) || ""; } catch (_) { /* tidak wajib */ }
     app.className = "hal-login";
     app.innerHTML = `
       <div class="login">
@@ -176,22 +202,19 @@
         <main class="login-isi">
           <h2>Selamat datang</h2>
           <p class="redup">${esc(CFG.KELAS)}, ${esc(CFG.MADRASAH)}</p>
-          <div class="pilih-peran" role="group" aria-label="Masuk sebagai">
-            <button type="button" data-aksi="pilihPeran" data-peran="wali" aria-pressed="${peranDipilih === "wali"}">${ikon("siswa")}Wali murid</button>
-            <button type="button" data-aksi="pilihPeran" data-peran="admin" aria-pressed="${peranDipilih === "admin"}">${ikon("toga")}Wali kelas</button>
-          </div>
           <form id="formLogin" method="post">
-            <label for="id" id="labelId">${t.label}</label>
-            <input id="id" name="id" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <label for="id">ID</label>
+            <input id="id" name="id" value="${esc(idTerakhir)}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
             <label for="password">Password</label>
             <div class="sandi">
               <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
               <button type="button" data-aksi="lihatSandi" aria-pressed="false">Lihat</button>
             </div>
+            <label class="centang"><input type="checkbox" name="ingat" checked><span>Tetap masuk di perangkat ini</span></label>
             <p id="galat" class="galat" role="alert"></p>
             <button class="utama penuh" type="submit">Masuk</button>
           </form>
-          <p class="redup kecil" id="bantuan">${t.bantuan}</p>
+          <p class="redup kecil">Wali murid memakai ID siswa. Lupa password? Hubungi wali kelas.</p>
           ${tombolPasang()}
           ${DEMO ? `<div class="kotak-demo"><b>Coba demo</b>, password <code>demo</code>
             <div class="baris"><button type="button" class="kedua" data-aksi="isiDemo" data-id="1002">Wali murid</button>
@@ -207,8 +230,13 @@
     tombol.disabled = true;
     tombol.textContent = "Memeriksa...";
     try {
-      const hasil = await kirim("login", { id: form.elements.id.value.trim(), password: form.elements.password.value.trim() });
-      sesi = { peran: hasil.peran, token: hasil.token };
+      const id = form.elements.id.value.trim();
+      const password = form.elements.password.value.trim();
+      const ingat = form.elements.ingat.checked;
+      const hasil = await kirim("login", { id, password, ingat });
+      hapusSimpanan();
+      sesi = { peran: hasil.peran, token: hasil.token, id, ingat };
+      if (ingat) tawarkanSimpanPassword(id, password);
       simpanSesi();
       history.replaceState(null, "", location.pathname);
       terima(hasil.data);
@@ -219,6 +247,12 @@
       tombol.disabled = false;
       tombol.textContent = "Masuk";
     }
+  }
+
+  /** Meminta browser menyimpan password di pengelola passwordnya; aplikasi sendiri tidak menyimpannya. */
+  function tawarkanSimpanPassword(id, password) {
+    if (!window.PasswordCredential || DEMO) return;
+    navigator.credentials.store(new PasswordCredential({ id, password, name: "E-Walid " + id })).catch(() => { /* ditolak pengguna */ });
   }
 
   function tombolPasang() {
@@ -234,8 +268,8 @@
 
   // [alamat, nama, ikon, hanya di layar lebar]
   const MENU = {
-    admin: [["", "Beranda", "beranda"], ["siswa", "Siswa", "siswa"], ["kas", "Kas", "kas"], ["laporan", "Laporan", "laporan"],
-      ["riwayat", "Riwayat", "riwayat", true], ["profil", "Profil", "profil"]],
+    admin: [["", "Beranda", "beranda"], ["siswa", "Siswa", "siswa"], ["tagihan", "Tagihan", "tagihan"], ["kas", "Kas", "kas"], ["laporan", "Laporan", "laporan"],
+      ["riwayat", "Riwayat", "riwayat", true], ["profil", "Profil", "profil", true]],
     wali: [["", "Beranda", "beranda"], ["tagihan", "Tagihan", "tagihan"], ["pembayaran", "Pembayaran", "riwayat"], ["profil", "Profil", "profil"]]
   };
 
@@ -256,7 +290,8 @@
           <span class="merek-kecil">${LOGO}</span>
           <h1>${esc(judul)}</h1>
           <button type="button" class="bulat" data-aksi="perbarui" aria-label="Perbarui data" title="Perbarui data">${ikon("perbarui")}</button>
-          <button type="button" class="bulat" data-aksi="keluar" aria-label="Keluar" title="Keluar">${ikon("keluar")}</button>
+          ${sesi.peran === "admin" ? `<a class="bulat hanya-sempit" href="#profil" aria-label="Profil" title="Profil">${ikon("profil")}</a>` : ""}
+          <button type="button" class="bulat ${sesi.peran === "admin" ? "hanya-lebar" : ""}" data-aksi="keluar" aria-label="Keluar" title="Keluar">${ikon("keluar")}</button>
         </div></header>
         <main class="isi">${infoData()}${isi}</main>
       </div>`;
@@ -443,9 +478,15 @@
   const rute = () => location.hash.slice(1).split("/");
 
   function gambarAdmin() {
-    const [hal, nis] = rute();
+    const [hal, nis, bagian] = rute();
     const siswa = hal === "siswa" && nis ? data.siswa.find((s) => s.nis === decodeURIComponent(nis)) : null;
+    if (siswa && bagian === "bayar" && serverBaru()) { kerangka("Terima pembayaran", halBayar(siswa)); return hitungBayar(); }
     if (siswa) return kerangka("Detail siswa", halDetail(siswa));
+    if (hal === "tagihan") {
+      const k = serverBaru() && tagihanTerbuka();
+      kerangka(k ? "Detail tagihan" : "Tagihan", k ? halDetailTagihan(k) : halTagihan());
+      return k ? hitungSiswa() : undefined;
+    }
     if (hal === "siswa") { kerangka("Status pembayaran", halSiswa()); return isiDaftarSiswa(); }
     if (hal === "kas") return kerangka("Kas kelas", halKas());
     if (hal === "laporan") return kerangka("Laporan", halLaporan());
@@ -463,14 +504,14 @@
     const belum = data.siswa.filter((s) => s.totalSisa > 0).sort((a, b) => b.totalSisa - a.totalSisa);
     const tunggakan = belum.reduce((n, s) => n + s.totalSisa, 0);
     const lunas = data.siswa.length - belum.length;
-    return `${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
+    return `${serverBaru() ? "" : pesanServer()}${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
       <div class="dua">
         <section>${kepalaBagian("Keuangan enam bulan", "laporan", "Laporan")}${grafik(enamBulan(arus, bulanIni()))}</section>
         <section>${kepalaBagian("Transaksi terbaru", "laporan")}${arus.length ? `<ul class="kartu daftar">${arus.slice(0, 5).map(barisArus).join("")}</ul>` : kosong("Belum ada transaksi.")}</section>
       </div>
       <section>${kepalaBagian("Kekurangan terbesar", "siswa", "Semua siswa")}
         <div class="kartu kemajuan"><div class="lajur"><span><b>${lunas} dari ${data.siswa.length}</b> siswa lunas</span><span>Kekurangan <b>${rp(tunggakan)}</b></span></div>
-          <div class="rel"><i style="width:${data.siswa.length ? lunas / data.siswa.length * 100 : 0}%"></i></div></div>
+          ${rel(lunas, data.siswa.length)}</div>
         ${belum.length ? `<ul class="kartu daftar">${belum.slice(0, 5).map(barisSiswa).join("")}</ul>
           ${belum.length > 5 ? `<button type="button" class="kedua penuh" data-aksi="lihatBelum">Lihat ${belum.length} siswa yang belum lunas</button>` : ""}`
         : kosong("Semua siswa sudah lunas.")}
@@ -504,6 +545,7 @@
   function halDetail(s) {
     return `<a class="kembali" href="#siswa">&larr; Daftar siswa</a>
       ${kartuSiswa(s, "Siswa")}
+      ${serverBaru() ? `<a class="tombol utama penuh" href="#siswa/${encodeURIComponent(s.nis)}/bayar">${ikon("kas")}Terima pembayaran</a>` : ""}
       <div class="dua">
         <div>${daftarTagihan("Iuran bulanan", s.iuran, "iuran", true)}
         ${bulanDepan(s) ? `<button type="button" class="kedua penuh" data-aksi="bayarDiAwal">Catat iuran di awal (${esc(bulanDepan(s).nama)})</button>` : ""}</div>
@@ -513,6 +555,157 @@
 
   /** Bulan pertama yang belum ditagih dan belum dibayar siswa ini. */
   const bulanDepan = (s) => (data.iuranDepan || []).find((b) => !s.iuran.some((t) => t.kolom === b.kolom));
+
+  /* ---------- Memilih beberapa tagihan atau siswa sekaligus ---------- */
+
+  // Pilihan disimpan di sini supaya tidak hilang saat halaman digambar ulang.
+  function pilihanBaru(halaman) { return { halaman, centang: new Set(), uang: 0, otomatis: true }; }
+  let pilihan = pilihanBaru("");
+
+  const serverBaru = () => data.versi >= 2;
+  const pesanServer = () => `<div class="info">Fitur tagihan dan bayar sekaligus menunggu server diperbarui. Ganti isi Code.gs dengan versi terbaru,
+    lalu pilih Terapkan &gt; Kelola deployment &gt; Edit &gt; Versi baru.</div>`;
+
+  function pilihanUntuk(halaman) {
+    if (pilihan.halaman !== halaman) pilihan = pilihanBaru(halaman);
+    return pilihan;
+  }
+
+  /** Tagihan siswa yang masih bisa dibayar, dari yang paling lama, lalu bulan yang belum ditagih. */
+  function daftarBayar(s) {
+    const beri = (jenis) => (t) => ({ ...t, jenis, kunci: jenis + t.kolom });
+    const tertagih = s.iuran.filter((t) => !t.diAwal).map(beri("iuran")).concat(s.lain.map(beri("lain"))).filter((t) => t.sisa > 0);
+    const depan = data.iuranDepan.slice(0, 6)
+      .map((b) => s.iuran.find((t) => t.kolom === b.kolom) || { ...b, dibayar: 0, diAwal: true })
+      .filter((t) => kurang(t) > 0).map(beri("iuran"));
+    return { tertagih, depan, semua: tertagih.concat(depan) };
+  }
+
+  /** Membagi uang berurutan ke tagihan sampai habis. */
+  function alokasikan(daftar, uang) {
+    const hasil = [];
+    for (const t of daftar) {
+      const nominal = Math.min(uang, kurang(t));
+      if (nominal <= 0) break;
+      hasil.push({ t, nominal });
+      uang -= nominal;
+    }
+    return { hasil, lebih: uang };
+  }
+
+  function halBayar(s) {
+    const p = pilihanUntuk("bayar" + s.nis);
+    const { tertagih, depan } = daftarBayar(s);
+    const baris = (t) => `<li><label class="lajur centang-baris"><input type="checkbox" data-pilih="${t.kunci}" ${p.centang.has(t.kunci) ? "checked" : ""}>
+      <span class="tumbuh"><b>${esc(t.nama)}</b><span class="redup">${t.dibayar > 0 ? `Sudah dibayar ${rp(t.dibayar)}` : t.diAwal ? "Belum ditagih" : "Belum dibayar"}</span>
+      <span class="jatah" data-jatah="${t.kunci}"></span></span><span class="nominal ${t.diAwal ? "" : "kurang"}">${rp(kurang(t))}</span></label></li>`;
+    return `<a class="kembali" href="#siswa/${encodeURIComponent(s.nis)}">&larr; ${esc(s.nama)}</a>
+      <div class="total ${s.totalSisa > 0 ? "" : "beres"}"><span>Total kekurangan</span><b>${rp(s.totalSisa)}</b><span class="tanda">${tertagih.length} tagihan belum lunas</span></div>
+      ${tertagih.length ? `<div class="kepala-bagian"><h2>Tagihan</h2><button type="button" class="kedua" data-aksi="pilihSemua"></button></div>
+        <ul class="kartu daftar">${tertagih.map(baris).join("")}</ul>` : ""}
+      ${depan.length ? `${kepalaBagian("Bayar di awal")}<ul class="kartu daftar">${depan.map(baris).join("")}</ul>` : ""}
+      <div class="panel"><label for="uang">Uang yang dibayarkan (Rp)</label>
+        <input id="uang" inputmode="numeric" autocomplete="off" value="${p.uang ? p.uang.toLocaleString("id-ID") : ""}">
+        <p id="ringkasan" class="kecil" role="status"></p>
+        <button type="button" class="utama penuh" data-aksi="simpanBayar"></button></div>`;
+  }
+
+  /** Menghitung ulang alokasi setiap kali centang atau nominal berubah. */
+  function hitungBayar() {
+    const s = siswaTerbuka();
+    const p = pilihan;
+    const { tertagih, semua } = daftarBayar(s);
+    const dicentang = semua.filter((t) => p.centang.has(t.kunci));
+    const jumlahCentang = dicentang.reduce((n, t) => n + kurang(t), 0);
+    if (p.otomatis) {
+      p.uang = jumlahCentang;
+      $("#uang").value = p.uang ? p.uang.toLocaleString("id-ID") : "";
+    }
+    const { hasil, lebih } = alokasikan(dicentang.length ? dicentang : tertagih, p.uang);
+    document.querySelectorAll("[data-jatah]").forEach((el) => {
+      const a = hasil.find((x) => x.t.kunci === el.dataset.jatah);
+      el.textContent = a ? `Dibayar ${rp(a.nominal)}, ${a.nominal === kurang(a.t) ? "lunas" : "sisa " + rp(kurang(a.t) - a.nominal)}` : "";
+    });
+    const teks = [];
+    if (dicentang.length) teks.push(`${dicentang.length} tagihan dicentang, jumlahnya ${rp(jumlahCentang)}.`);
+    else if (p.uang) teks.push("Belum ada yang dicentang, jadi uang dibagi mulai dari tagihan paling lama.");
+    else teks.push("Centang tagihan, atau langsung isi uangnya.");
+    if (lebih > 0) teks.push(`<b>Kembalian ${rp(lebih)}.</b> Centang tagihan lain jika ingin dialokasikan juga.`);
+    $("#ringkasan").innerHTML = teks.join(" ");
+    const dipakai = p.uang - lebih;
+    const tombol = $("[data-aksi=simpanBayar]");
+    tombol.disabled = !dipakai;
+    tombol.textContent = dipakai ? `Simpan ${rp(dipakai)}` : "Simpan";
+    labelPilihSemua(tertagih.map((t) => t.kunci));
+    return hasil;
+  }
+
+  function labelPilihSemua(kunci) {
+    const el = $("[data-aksi=pilihSemua]");
+    if (el) el.textContent = kunci.every((k) => pilihan.centang.has(k)) ? "Kosongkan" : "Pilih semua";
+  }
+
+  /* ---------- Daftar tagihan ---------- */
+
+  const NAMA_JENIS = { iuran: "Iuran bulanan", lain: "Tagihan lain" };
+
+  /** Rekap satu tagihan: siapa yang sudah dan belum lunas. */
+  function rekapTagihan(jenis, k) {
+    const isi = data.siswa.map((s) => ({ s, t: s[jenis].find((t) => t.kolom === k.kolom) })).filter((x) => x.t);
+    const belum = isi.filter((x) => x.t.sisa > 0);
+    return { ...k, jenis, isi, belum, lunas: isi.length - belum.length,
+      terkumpul: isi.reduce((n, x) => n + x.t.dibayar, 0), sisa: belum.reduce((n, x) => n + x.t.sisa, 0) };
+  }
+
+  function tagihanTerbuka() {
+    const [, jenis, kolom] = rute();
+    const k = (jenis === "iuran" || jenis === "lain") && data.tagihan[jenis].find((x) => x.kolom === Number(kolom));
+    return k ? rekapTagihan(jenis, k) : null;
+  }
+
+  const rel = (bagian, jumlah) => `<div class="rel"><i style="width:${jumlah ? bagian / jumlah * 100 : 0}%"></i></div>`;
+
+  function halTagihan() {
+    if (!serverBaru()) return pesanServer();
+    const bagian = (jenis) => `<section>${kepalaBagian(NAMA_JENIS[jenis])}<ul class="kartu daftar">${data.tagihan[jenis].slice().reverse().map((k) => {
+      const r = rekapTagihan(jenis, k);
+      return `<li><a class="blok" href="#tagihan/${jenis}/${k.kolom}"><span class="lajur"><b class="tumbuh">${esc(k.nama)}</b><span class="nominal">${rp(k.total)}</span></span>
+        ${rel(r.lunas, r.isi.length)}<span class="lajur redup kecil"><span>${r.lunas} dari ${r.isi.length} lunas</span><span>${r.sisa ? "Kurang " + rp(r.sisa) : "Selesai"}</span></span></a></li>`;
+    }).join("")}</ul></section>`;
+    return `<button type="button" class="utama penuh tanpa-jarak" data-aksi="tambahTagihan">${ikon("tambah")}Buat tagihan</button>
+      <div class="dua">${bagian("iuran")}${bagian("lain")}</div>`;
+  }
+
+  function halDetailTagihan(r) {
+    const p = pilihanUntuk("tagihan" + r.jenis + r.kolom);
+    const terakhir = data.tagihan[r.jenis].length > 1 && data.tagihan[r.jenis].slice(-1)[0].kolom === r.kolom;
+    const bisaHapus = terakhir && r.isi.every((x) => !x.t.dibayar && !x.t.bebas);
+    return `<a class="kembali" href="#tagihan">&larr; Daftar tagihan</a>
+      <div class="kartu kepala-tagihan"><span class="redup">${NAMA_JENIS[r.jenis]}</span><b class="nama">${esc(r.nama)}</b><span>${rp(r.total)} per siswa</span>
+        ${rel(r.lunas, r.isi.length)}<div class="lajur kecil"><span>${r.lunas} dari ${r.isi.length} lunas</span><span>Terkumpul ${rp(r.terkumpul)}</span></div>
+        <div class="aksi">${bisaHapus ? `<button type="button" class="bahaya" data-aksi="hapusTagihan">Hapus</button>` : ""}
+          <button type="button" class="kedua" data-aksi="ubahTagihan">Ubah</button></div></div>
+      <div class="kepala-bagian"><h2>Siapa yang membayar?</h2>${r.belum.length ? `<button type="button" class="kedua" data-aksi="pilihSemua"></button>` : ""}</div>
+      <ul class="kartu daftar">${r.isi.map(({ s, t }) => t.sisa > 0
+        ? `<li><label class="lajur centang-baris"><input type="checkbox" data-pilih="${esc(s.nis)}" ${p.centang.has(s.nis) ? "checked" : ""}>
+          <span class="tumbuh"><b>${esc(s.nama)}</b><span class="redup">${t.dibayar > 0 ? "Sudah dibayar " + rp(t.dibayar) : "Belum dibayar"}</span></span><span class="nominal kurang">${rp(t.sisa)}</span></label></li>`
+        : `<li><div class="lajur centang-baris"><span class="sudah">${ikon("centang")}</span><span class="tumbuh"><b>${esc(s.nama)}</b><span class="redup">${esc(t.dibayar && t.tanggal || "")}</span></span>${lencana(t)}</div></li>`).join("")}</ul>
+      ${r.belum.length ? `<div class="panel"><p id="ringkasan" class="kecil" role="status"></p>
+        <button type="button" class="utama penuh" data-aksi="simpanSiswa"></button></div>` : ""}`;
+  }
+
+  function hitungSiswa() {
+    const r = tagihanTerbuka();
+    const dipilih = r.belum.filter((x) => pilihan.centang.has(x.s.nis));
+    if (!r.belum.length) return dipilih;
+    const jumlah = dipilih.reduce((n, x) => n + x.t.sisa, 0);
+    $("#ringkasan").innerHTML = dipilih.length ? `<b>${dipilih.length} siswa</b> dicentang, masing-masing dicatat lunas.` : "Centang siswa yang membayar lunas. Untuk cicilan, buka halaman siswanya.";
+    const tombol = $("[data-aksi=simpanSiswa]");
+    tombol.disabled = !dipilih.length;
+    tombol.textContent = dipilih.length ? `Tandai lunas, ${rp(jumlah)}` : "Tandai lunas";
+    labelPilihSemua(r.belum.map((x) => x.s.nis));
+    return dipilih;
+  }
 
   function halKas() {
     const k = data.kas;
@@ -566,7 +759,7 @@
   /* ---------- Dialog ---------- */
 
   /** Membuka formulir di dialog. simpan(form) mengirim ke server dan mengembalikan data admin terbaru. */
-  function bukaDialog({ judul, isi, tombol, bahaya, berhasil, simpan, siap }) {
+  function bukaDialog({ judul, isi, tombol, bahaya, berhasil, simpan, siap, sesudah }) {
     dialog.innerHTML = `<form method="dialog"><h2>${judul}</h2>${isi}
       <p class="galat" role="alert"></p>
       <div class="baris"><button type="button" class="kedua" data-aksi="tutupDialog">Batal</button>
@@ -587,6 +780,7 @@
         terima(hasil);
         riwayat = null;
         dialog.close();
+        if (sesudah) sesudah();
         gambar();
         pesan(berhasil);
       } catch (err) {
@@ -631,6 +825,15 @@
     return n;
   };
 
+  const rincianBayar = (s, t, jenis, nominal) => ({ nis: s.nis, jenis, kolom: t.kolom, nama: t.nama, dibayar: t.dibayar, nominal });
+  const hitungUlang = () => (rute()[0] === "tagihan" ? hitungSiswa() : hitungBayar());
+
+  function wajibNama(f) {
+    const nama = f.elements.namaTagihan.value.trim();
+    if (!nama) throw new Error("Isi nama tagihan.");
+    return nama;
+  }
+
   function dialogBayar(s, t, jenis) {
     const sisa = kurang(t);
     bukaDialog({
@@ -644,19 +847,12 @@
       simpan: (f) => {
         const n = wajibNominal(f.nominal);
         if (t.total && n > sisa) throw new Error("Nominal melebihi sisa tagihan (" + rp(sisa) + ").");
-        return kirim("bayar", { nis: s.nis, jenis, kolom: t.kolom, nama: t.nama, dibayar: t.dibayar, nominal: n });
+        return kirim("bayar", rincianBayar(s, t, jenis, n));
       }
     });
   }
 
   const aksi = {
-    pilihPeran(el) {
-      peranDipilih = el.dataset.peran;
-      document.querySelectorAll("[data-peran]").forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
-      $("#labelId").textContent = TEKS_PERAN[peranDipilih].label;
-      $("#bantuan").textContent = TEKS_PERAN[peranDipilih].bantuan;
-      $("#id").focus();
-    },
     bukti(el) {
       const t = pembayaran(data).find((x) => x.nama === el.dataset.nama && x.kolom === Number(el.dataset.kolom));
       dialog.innerHTML = `<div class="bukti"><span class="bundar besar masuk">${ikon("centang")}</span><h2>Pembayaran tercatat</h2>
@@ -668,6 +864,91 @@
       dialog.showModal();
     },
     cetak: () => print(),
+    pilihSemua() {
+      const semua = rute()[0] === "tagihan" ? tagihanTerbuka().belum.map((x) => x.s.nis) : daftarBayar(siswaTerbuka()).tertagih.map((t) => t.kunci);
+      const penuh = semua.every((k) => pilihan.centang.has(k));
+      semua.forEach((k) => (penuh ? pilihan.centang.delete(k) : pilihan.centang.add(k)));
+      document.querySelectorAll("[data-pilih]").forEach((el) => { el.checked = pilihan.centang.has(el.dataset.pilih); });
+      hitungUlang();
+    },
+    simpanBayar() {
+      const s = siswaTerbuka();
+      const hasil = hitungBayar();
+      const jumlah = hasil.reduce((n, a) => n + a.nominal, 0);
+      const kembali = pilihan.uang - jumlah;
+      bukaDialog({
+        judul: "Simpan pembayaran?",
+        isi: `<p><b>${esc(s.nama)}</b></p><dl>${hasil.map((a) => `<div><dt>${esc(a.t.nama)}<br><span class="kecil">${a.nominal === kurang(a.t) ? "Lunas" : "Sebagian"}</span></dt><dd>${rp(a.nominal)}</dd></div>`).join("")}
+          <div><dt>Jumlah</dt><dd>${rp(jumlah)}</dd></div>${kembali ? `<div><dt>Kembalian</dt><dd>${rp(kembali)}</dd></div>` : ""}</dl>`,
+        tombol: "Simpan",
+        berhasil: `Pembayaran ${rp(jumlah)} tersimpan.`,
+        simpan: () => kirim("bayarBanyak", { daftar: hasil.map((a) => rincianBayar(s, a.t, a.t.jenis, a.nominal)) }),
+        sesudah: () => { pilihan = pilihanBaru(""); location.hash = "siswa/" + encodeURIComponent(s.nis); }
+      });
+    },
+    simpanSiswa() {
+      const r = tagihanTerbuka();
+      const dipilih = hitungSiswa();
+      const jumlah = dipilih.reduce((n, x) => n + x.t.sisa, 0);
+      bukaDialog({
+        judul: `Tandai ${dipilih.length} siswa lunas?`,
+        isi: `<p><b>${esc(r.nama)}</b>, jumlah ${rp(jumlah)}</p><p class="redup nama-nama">${dipilih.map((x) => esc(x.s.nama)).join(", ")}</p>`,
+        tombol: "Simpan",
+        berhasil: `${dipilih.length} pembayaran tersimpan.`,
+        simpan: () => kirim("bayarBanyak", { daftar: dipilih.map((x) => rincianBayar(x.s, x.t, r.jenis, x.t.sisa)) }),
+        sesudah: () => { pilihan = pilihanBaru(""); }
+      });
+    },
+    tambahTagihan() {
+      const saran = data.iuranDepan[0] || { nama: "", total: 0 };
+      bukaDialog({
+        judul: "Buat tagihan",
+        isi: `<div class="pilihan"><label><input type="radio" name="jenis" value="iuran" checked><span>Iuran bulanan</span></label>
+          <label><input type="radio" name="jenis" value="lain"><span>Tagihan lain</span></label></div>
+          <label for="namaTagihan"></label><input id="namaTagihan" name="namaTagihan" maxlength="40" autocomplete="off">
+          <label for="nominal">Nominal per siswa (Rp)</label><input id="nominal" name="nominal" inputmode="numeric" autocomplete="off">
+          <p class="redup kecil">Tagihan langsung berlaku untuk ${data.siswa.length} siswa dan terlihat oleh wali murid.</p>`,
+        tombol: "Buat",
+        berhasil: "Tagihan dibuat.",
+        siap(f) {
+          formatNominal(f.elements.nominal);
+          const isiSaran = () => {
+            const iuran = f.elements.jenis.value === "iuran";
+            $("label[for=namaTagihan]", f).textContent = iuran ? "Bulan dan tahun" : "Nama tagihan";
+            f.elements.namaTagihan.value = iuran ? saran.nama : "";
+            f.elements.nominal.value = iuran && saran.total ? saran.total.toLocaleString("id-ID") : "";
+          };
+          f.addEventListener("change", (e) => { if (e.target.name === "jenis") isiSaran(); });
+          isiSaran();
+        },
+        simpan: (f) => kirim("tambahTagihan", { jenis: f.elements.jenis.value, nama: wajibNama(f), nominal: wajibNominal(f.elements.nominal) })
+      });
+    },
+    ubahTagihan() {
+      const r = tagihanTerbuka();
+      bukaDialog({
+        judul: "Ubah tagihan",
+        isi: `<label for="namaTagihan">Nama</label><input id="namaTagihan" name="namaTagihan" maxlength="40" autocomplete="off" value="${esc(r.nama)}">
+          <label for="nominal">Nominal per siswa (Rp)</label><input id="nominal" name="nominal" inputmode="numeric" autocomplete="off" value="${r.total ? r.total.toLocaleString("id-ID") : ""}">
+          <p class="redup kecil">Pembayaran yang sudah tercatat tidak berubah, tetapi sisa tagihan setiap siswa dihitung ulang.</p>`,
+        tombol: "Simpan",
+        berhasil: "Tagihan diubah.",
+        siap: (f) => formatNominal(f.elements.nominal),
+        simpan: (f) => kirim("ubahTagihan", { jenis: r.jenis, kolom: r.kolom, nama: r.nama, total: r.total, namaBaru: wajibNama(f), nominal: wajibNominal(f.elements.nominal) })
+      });
+    },
+    hapusTagihan() {
+      const r = tagihanTerbuka();
+      bukaDialog({
+        judul: "Hapus tagihan?",
+        isi: `<p><b>${esc(r.nama)}</b>, ${rp(r.total)}</p><p class="redup">Belum ada siswa yang membayar tagihan ini.</p>`,
+        tombol: "Hapus",
+        bahaya: true,
+        berhasil: "Tagihan dihapus.",
+        simpan: () => kirim("hapusTagihan", { jenis: r.jenis, kolom: r.kolom, nama: r.nama, total: r.total }),
+        sesudah: () => { location.hash = "tagihan"; }
+      });
+    },
     lihatSandi(el) {
       const input = $("#password");
       const tampak = input.type === "text";
@@ -771,9 +1052,19 @@
     if (e.target.matches("#formLogin")) { e.preventDefault(); masuk(e.target); }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.dataset.pilih) {
+      pilihan.centang[e.target.checked ? "add" : "delete"](e.target.dataset.pilih);
+      hitungUlang();
+    }
     if (e.target.id === "bulan") { bulanLaporan = Number(e.target.value); gambar(); $("#bulan").focus(); }
   });
   document.addEventListener("input", (e) => {
+    if (e.target.id === "uang") {
+      pilihan.uang = angka(e.target.value);
+      pilihan.otomatis = !pilihan.uang; // dikosongkan = ikuti jumlah centang lagi
+      e.target.value = pilihan.uang ? pilihan.uang.toLocaleString("id-ID") : "";
+      if (!pilihan.otomatis) hitungBayar();
+    }
     if (e.target.id === "cari") { filter.cari = e.target.value; isiDaftarSiswa(); }
   });
   dialog.addEventListener("cancel", (e) => { if (sedangSimpan()) e.preventDefault(); });
@@ -796,6 +1087,9 @@
     $("#pita").textContent = "Mode demo dengan data karangan";
   }
   if (sesi && sesi.data) data = sesi.data;
+  if (sesi && sesi.peran === "admin") {
+    try { data = JSON.parse(sessionStorage.getItem(KUNCI_DATA)); } catch (_) { /* dimuat dari server */ }
+  }
   gambar();
   muat();
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js");

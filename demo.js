@@ -26,8 +26,17 @@ window.EWALID_DEMO = (function () {
   ];
   const riwayat = [{ waktu: "10/12/2026 08:05", jenis: "wali", aktivitas: "LOGIN", teks: "Login Portal (Siswa Contoh A) (Sukses)" }];
 
+  const daftar = { iuran: [], lain: [] };
+  for (const jenis of ["iuran", "lain"]) {
+    daftar[jenis] = siswa[1][jenis].map((t) => ({ nama: t.nama, total: t.total, kolom: t.kolom }));
+  }
+
   const salin = (x) => JSON.parse(JSON.stringify(x));
   const jumlah = (a, k) => a.reduce((s, x) => s + x[k], 0);
+  const hitung = (t) => {
+    t.sisa = t.diAwal ? 0 : Math.max(0, t.total - t.dibayar);
+    t.lebih = Math.max(0, t.dibayar - t.total);
+  };
   const total = (s) => jumlah(s.iuran, "sisa") + jumlah(s.lain, "sisa");
   const gagal = (msg, kode) => ({ status: false, kode: kode || "INPUT", msg });
   const catat = (aktivitas, teks) => riwayat.unshift({
@@ -41,6 +50,8 @@ window.EWALID_DEMO = (function () {
     const masuk = jumlah(transaksi, "masuk"), keluar = jumlah(transaksi, "keluar");
     return salin({
       status: true,
+      versi: 2,
+      tagihan: daftar,
       iuranDepan,
       siswa: siswa.map((s) => ({ ...s, totalSisa: total(s) })),
       kas: { saldoAwal, masuk, keluar, saldo: saldoAwal + masuk - keluar, transaksi: transaksi.slice().reverse() }
@@ -57,22 +68,52 @@ window.EWALID_DEMO = (function () {
     }
     if (isi.action === "tagihanSaya") return dataWali(siswa.find((x) => "demo-" + x.nis === isi.token));
     if (isi.action === "riwayat") return salin({ status: true, riwayat });
-    if (isi.action === "bayar" || isi.action === "hapusBayar") {
-      const s = siswa.find((x) => x.nis === isi.nis);
-      let t = s[isi.jenis].find((x) => x.kolom === isi.kolom);
-      if (!t) s.iuran.push(t = diAwal(iuranDepan.find((b) => b.kolom === isi.kolom), 0, ""));
-      if (isi.action === "bayar") {
-        if (isi.nominal > t.total - t.dibayar) return gagal("Nominal melebihi sisa tagihan.");
-        t.dibayar += isi.nominal;
+    if (isi.action === "bayar" || isi.action === "bayarBanyak") {
+      for (const b of isi.daftar || [isi]) {
+        const s = siswa.find((x) => x.nis === b.nis);
+        let t = s[b.jenis].find((x) => x.kolom === b.kolom);
+        if (!t) s.iuran.push(t = diAwal(iuranDepan.find((d) => d.kolom === b.kolom), 0, ""));
+        t.dibayar += b.nominal;
         t.tanggal = hariIni();
-        catat("PEMBAYARAN", `Bayar ${t.nama} (${s.nama}) Rp${isi.nominal.toLocaleString("id-ID")}`);
-      } else {
-        t.dibayar = 0;
-        t.tanggal = "";
-        catat("HAPUS_BAYAR", `Hapus pembayaran ${t.nama} (${s.nama})`);
+        hitung(t);
+        catat("PEMBAYARAN", `Bayar ${t.nama} (${s.nama}) Rp${b.nominal.toLocaleString("id-ID")}`);
       }
-      t.sisa = t.diAwal ? 0 : Math.max(0, t.total - t.dibayar);
-      if (t.diAwal && !t.dibayar) s.iuran.splice(s.iuran.indexOf(t), 1);
+    }
+    if (isi.action === "hapusBayar") {
+      const s = siswa.find((x) => x.nis === isi.nis);
+      const t = s[isi.jenis].find((x) => x.kolom === isi.kolom);
+      t.dibayar = 0;
+      t.tanggal = "";
+      hitung(t);
+      if (t.diAwal) s.iuran.splice(s.iuran.indexOf(t), 1);
+      catat("HAPUS_BAYAR", `Hapus pembayaran ${t.nama} (${s.nama})`);
+    }
+    if (isi.action === "tambahTagihan") {
+      if (daftar[isi.jenis].some((t) => t.nama === isi.nama)) return gagal(`Tagihan ${isi.nama} sudah ada.`);
+      const kolom = daftar[isi.jenis].at(-1).kolom + 2;
+      if (isi.jenis === "iuran") {
+        if (!iuranDepan.length || iuranDepan[0].nama !== isi.nama) return gagal("Di mode demo, buat iuran secara berurutan.");
+        iuranDepan.shift();
+      }
+      daftar[isi.jenis].push({ nama: isi.nama, total: isi.nominal, kolom });
+      for (const s of siswa) {
+        const ada = s[isi.jenis].find((t) => t.kolom === kolom);
+        if (ada) { ada.diAwal = false; ada.total = isi.nominal; hitung(ada); } else s[isi.jenis].push(tagihan(isi.nama, isi.nominal, 0, kolom, ""));
+      }
+      catat("TAGIHAN", `Buat tagihan ${isi.nama}`);
+    }
+    if (isi.action === "ubahTagihan") {
+      for (const t of [daftar[isi.jenis], ...siswa.map((s) => s[isi.jenis])].map((d) => d.find((x) => x.kolom === isi.kolom))) {
+        t.nama = isi.namaBaru;
+        t.total = isi.nominal;
+        if ("dibayar" in t) hitung(t);
+      }
+      catat("TAGIHAN", `Ubah tagihan ${isi.nama} menjadi ${isi.namaBaru}`);
+    }
+    if (isi.action === "hapusTagihan") {
+      for (const d of [daftar[isi.jenis], ...siswa.map((s) => s[isi.jenis])]) d.splice(d.findIndex((x) => x.kolom === isi.kolom), 1);
+      if (isi.jenis === "iuran") iuranDepan.unshift({ nama: isi.nama, total: isi.total, kolom: isi.kolom });
+      catat("TAGIHAN", `Hapus tagihan ${isi.nama}`);
     }
     if (isi.action === "inputKas") {
       const masuk = isi.arah === "masuk" ? isi.nominal : 0;

@@ -325,7 +325,7 @@
   const bisaDibayar = (t) => t.total === 0 || kurang(t) > 0;
 
   function barisTagihan(t, jenis, admin) {
-    const rincian = t.bebas ? "Ditandai lunas di spreadsheet"
+    const rincian = t.bebas ? "Ditandai LUNAS tanpa pembayaran"
       : `${rp(t.dibayar)} dari ${rp(t.total)}${t.tanggal && t.dibayar ? `<br>${esc(t.tanggal)}` : ""}`;
     const kunci = `data-jenis="${jenis}" data-kolom="${t.kolom}"`;
     return `<li>
@@ -334,9 +334,11 @@
           ${t.sisa > 0 && t.dibayar > 0 ? `<span class="sisa">Sisa ${rp(t.sisa)}</span>` : ""}
           ${t.lebih > 0 ? `<span class="sisa">Lebih bayar ${rp(t.lebih)}</span>` : ""}</div>
         <div class="kanan">${lencana(t)}
+        ${admin && t.bebas && bisaBebas() ? `<div class="aksi"><button type="button" class="bahaya" data-aksi="batalBebas" ${kunci}>Batalkan</button></div>` : ""}
         ${admin && !t.bebas ? `<div class="aksi">
           ${t.dibayar > 0 ? `<button type="button" class="bahaya" data-aksi="hapusBayar" ${kunci}>Hapus</button>
             ${bisaUbah() ? `<button type="button" class="kedua" data-aksi="ubahBayar" ${kunci}>Ubah</button>` : ""}` : ""}
+          ${bisaBebas() && t.sisa > 0 && !t.dibayar ? `<button type="button" class="kedua" data-aksi="bebaskan" ${kunci}>Bebaskan</button>` : ""}
           ${bisaDibayar(t) ? `<button type="button" class="kedua" data-aksi="bayar" ${kunci}>Catat bayar</button>` : ""}
         </div>` : ""}</div>
       </div>
@@ -559,7 +561,7 @@
     const belum = data.siswa.filter((s) => s.totalSisa > 0).sort((a, b) => b.totalSisa - a.totalSisa);
     const tunggakan = belum.reduce((n, s) => n + s.totalSisa, 0);
     const lunas = data.siswa.length - belum.length;
-    return `${bisaUbah() ? "" : pesanServer()}${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
+    return `${bisaBebas() ? "" : pesanServer()}${petakKas(k.saldoAwal + k.masuk, k.keluar, k.saldo, "Saldo kas")}
       <div class="dua">
         <section>${kepalaBagian("Keuangan enam bulan", "laporan", "Laporan")}${grafik(enamBulan(arus, bulanIni()))}</section>
         <section>${kepalaBagian("Transaksi terbaru", "laporan")}${arus.length ? `<ul class="kartu daftar">${arus.slice(0, 5).map(barisArus).join("")}</ul>` : kosong("Belum ada transaksi.")}</section>
@@ -619,7 +621,8 @@
 
   const serverBaru = () => data.versi >= 2;
   const bisaUbah = () => data.versi >= 3; // mengubah transaksi dan memilih tanggal
-  const pesanServer = () => `<div class="info">Sebagian fitur, seperti mengubah transaksi, menunggu server diperbarui. Ganti isi Code.gs dengan versi terbaru,
+  const bisaBebas = () => data.versi >= 4;
+  const pesanServer = () => `<div class="info">Sebagian fitur, seperti mengubah transaksi atau membebaskan tagihan, menunggu server diperbarui. Ganti isi Code.gs dengan versi terbaru,
     lalu pilih Terapkan &gt; Kelola deployment &gt; Edit &gt; Versi baru.</div>`;
 
   function pilihanUntuk(halaman) {
@@ -663,7 +666,8 @@
       <div class="panel"><label for="uang">Uang yang dibayarkan (Rp)</label>
         <input id="uang" inputmode="numeric" autocomplete="off" value="${p.uang ? p.uang.toLocaleString("id-ID") : ""}">
         <p id="ringkasan" class="kecil" role="status"></p>
-        <button type="button" class="utama penuh" data-aksi="simpanBayar"></button></div>`;
+        <button type="button" class="utama penuh" data-aksi="simpanBayar"></button>
+        ${bisaBebas() ? `<button type="button" class="kedua penuh" data-aksi="bebaskanCentang">Bebaskan yang dicentang</button>` : ""}</div>`;
   }
 
   /** Menghitung ulang alokasi setiap kali centang atau nominal berubah. */
@@ -692,8 +696,14 @@
     const tombol = $("[data-aksi=simpanBayar]");
     tombol.disabled = !dipakai;
     tombol.textContent = dipakai ? `Simpan ${rp(dipakai)}` : "Simpan";
+    aturTombolBebas(dicentang.length);
     labelPilihSemua(tertagih.map((t) => t.kunci));
     return hasil;
+  }
+
+  function aturTombolBebas(jumlah) {
+    const el = $("[data-aksi=bebaskanCentang]");
+    if (el) el.hidden = !jumlah;
   }
 
   function labelPilihSemua(kunci) {
@@ -741,13 +751,14 @@
         ${rel(r.lunas, r.isi.length)}<div class="lajur kecil"><span>${r.lunas} dari ${r.isi.length} lunas</span><span>Terkumpul ${rp(r.terkumpul)}</span></div>
         <div class="aksi">${bisaHapus ? `<button type="button" class="bahaya" data-aksi="hapusTagihan">Hapus</button>` : ""}
           <button type="button" class="kedua" data-aksi="ubahTagihan">Ubah</button></div></div>
-      <div class="kepala-bagian"><h2>Siapa yang membayar?</h2>${r.belum.length ? `<button type="button" class="kedua" data-aksi="pilihSemua"></button>` : ""}</div>
+      <div class="kepala-bagian"><h2>Pilih siswa</h2>${r.belum.length ? `<button type="button" class="kedua" data-aksi="pilihSemua"></button>` : ""}</div>
       <ul class="kartu daftar">${r.isi.map(({ s, t }) => t.sisa > 0
         ? `<li><label class="lajur centang-baris"><input type="checkbox" data-pilih="${esc(s.nis)}" ${p.centang.has(s.nis) ? "checked" : ""}>
           <span class="tumbuh"><b>${esc(s.nama)}</b><span class="redup">${t.dibayar > 0 ? "Sudah dibayar " + rp(t.dibayar) : "Belum dibayar"}</span></span><span class="nominal kurang">${rp(t.sisa)}</span></label></li>`
         : `<li><div class="lajur centang-baris"><span class="sudah">${ikon("centang")}</span><span class="tumbuh"><b>${esc(s.nama)}</b><span class="redup">${esc(t.dibayar && t.tanggal || "")}</span></span>${lencana(t)}</div></li>`).join("")}</ul>
       ${r.belum.length ? `<div class="panel"><p id="ringkasan" class="kecil" role="status"></p>
-        <button type="button" class="utama penuh" data-aksi="simpanSiswa"></button></div>` : ""}`;
+        <button type="button" class="utama penuh" data-aksi="simpanSiswa"></button>
+        ${bisaBebas() ? `<button type="button" class="kedua penuh" data-aksi="bebaskanCentang">Bebaskan yang dicentang</button>` : ""}</div>` : ""}`;
   }
 
   function hitungSiswa() {
@@ -759,6 +770,7 @@
     const tombol = $("[data-aksi=simpanSiswa]");
     tombol.disabled = !dipilih.length;
     tombol.textContent = dipilih.length ? `Tandai lunas, ${rp(jumlah)}` : "Tandai lunas";
+    aturTombolBebas(dipilih.length);
     labelPilihSemua(r.belum.map((x) => x.s.nis));
     return dipilih;
   }
@@ -977,7 +989,55 @@
     });
   }
 
+  /** Membebaskan siswa dari tagihan: menulis LUNAS di spreadsheet, tanpa uang masuk. daftar: [{ s, t, jenis }] */
+  function dialogBebas(daftar) {
+    const dicicil = daftar.find((x) => x.t.dibayar > 0);
+    if (dicicil) {
+      return pesan(`${dicicil.t.nama} (${dicicil.s.nama}) sudah dibayar ${rp(dicicil.t.dibayar)}, jadi tidak bisa dibebaskan. Hilangkan centangnya.`);
+    }
+    const belum = daftar.find((x) => x.t.diAwal);
+    if (belum) return pesan(`${belum.t.nama} belum ditagih, jadi belum bisa dibebaskan. Hilangkan centangnya.`);
+    const satuSiswa = daftar.every((x) => x.s === daftar[0].s);
+    bukaDialog({
+      judul: "Bebaskan dari tagihan?",
+      isi: `<p><b>${esc(satuSiswa ? daftar[0].s.nama : daftar[0].t.nama)}</b></p>
+        <p class="nama-nama">${daftar.map((x) => esc(satuSiswa ? x.t.nama : x.s.nama)).join(", ")}</p>
+        <p class="redup">Ditandai LUNAS di spreadsheet. Tidak dicatat sebagai uang masuk, dan tagihannya tidak tampil di akun wali murid.</p>`,
+      tombol: "Bebaskan",
+      berhasil: daftar.length + " tagihan dibebaskan.",
+      simpan: () => kirim("bebaskan", { daftar: daftar.map(kunciTagihan) }),
+      sesudah: () => {
+        const dariBayar = rute()[2] === "bayar";
+        pilihan = pilihanBaru("");
+        if (dariBayar) location.hash = "siswa/" + encodeURIComponent(daftar[0].s.nis);
+      }
+    });
+  }
+  const kunciTagihan = ({ s, t, jenis }) => ({ nis: s.nis, jenis, kolom: t.kolom, nama: t.nama, dibayar: t.dibayar });
+
   const aksi = {
+    bebaskan(el) {
+      const { s, t } = cariTagihan(el);
+      dialogBebas([{ s, t, jenis: el.dataset.jenis }]);
+    },
+    bebaskanCentang() {
+      if (rute()[0] === "tagihan") {
+        const r = tagihanTerbuka();
+        return dialogBebas(hitungSiswa().map((x) => ({ ...x, jenis: r.jenis })));
+      }
+      const s = siswaTerbuka();
+      dialogBebas(daftarBayar(s).semua.filter((t) => pilihan.centang.has(t.kunci)).map((t) => ({ s, t, jenis: t.jenis })));
+    },
+    batalBebas(el) {
+      const { s, t, isi } = cariTagihan(el);
+      bukaDialog({
+        judul: "Batalkan pembebasan?",
+        isi: `<p>${esc(s.nama)}<br><b>${esc(t.nama)}</b></p><p class="redup">Tanda LUNAS dihapus, dan ${t.total ? rp(t.total) : "tagihan ini"} ditagih lagi.</p>`,
+        tombol: "Tagih lagi",
+        berhasil: "Tagihan berlaku lagi.",
+        simpan: () => kirim("bebaskan", { batal: true, daftar: [isi] })
+      });
+    },
     bukti(el) {
       const t = pembayaran(data).find((x) => x.nama === el.dataset.nama && x.kolom === Number(el.dataset.kolom));
       dialog.innerHTML = `<div class="bukti"><span class="bundar besar masuk">${ikon("centang")}</span><h2>Pembayaran tercatat</h2>

@@ -34,7 +34,7 @@ window.EWALID_DEMO = (function () {
   const salin = (x) => JSON.parse(JSON.stringify(x));
   const jumlah = (a, k) => a.reduce((s, x) => s + x[k], 0);
   const hitung = (t) => {
-    t.sisa = t.diAwal ? 0 : Math.max(0, t.total - t.dibayar);
+    t.sisa = t.diAwal || t.bebas ? 0 : Math.max(0, t.total - t.dibayar);
     t.lebih = Math.max(0, t.dibayar - t.total);
   };
   const total = (s) => jumlah(s.iuran, "sisa") + jumlah(s.lain, "sisa");
@@ -51,14 +51,15 @@ window.EWALID_DEMO = (function () {
     const masuk = jumlah(transaksi, "masuk"), keluar = jumlah(transaksi, "keluar");
     return salin({
       status: true,
-      versi: 3,
+      versi: 4,
       tagihan: daftar,
       iuranDepan,
       siswa: siswa.map((s) => ({ ...s, totalSisa: total(s) })),
       kas: { saldoAwal, masuk, keluar, saldo: saldoAwal + masuk - keluar, transaksi: transaksi.slice().reverse() }
     });
   }
-  const dataWali = (s) => salin({ status: true, ...s, totalSisa: total(s) });
+  const dataWali = (s) => salin({ status: true, ...s, totalSisa: total(s),
+    iuran: s.iuran.filter((t) => !t.bebas), lain: s.lain.filter((t) => !t.bebas) });
 
   return function (isi) {
     if (isi.action === "login") {
@@ -135,6 +136,15 @@ window.EWALID_DEMO = (function () {
       t.tanggal = tanggalDari(isi);
       hitung(t);
       catat("UBAH_BAYAR", `Ubah pembayaran ${t.nama} (${s.nama}) menjadi Rp${isi.nominal.toLocaleString("id-ID")}`);
+    }
+    if (isi.action === "bebaskan") {
+      for (const b of isi.daftar) {
+        const s = siswa.find((x) => x.nis === b.nis);
+        const t = s[b.jenis].find((x) => x.kolom === b.kolom);
+        t.bebas = !isi.batal;
+        hitung(t);
+        catat("BEBASKAN", `${isi.batal ? "Batal membebaskan" : "Bebaskan"} ${t.nama} (${s.nama})`);
+      }
     }
     if (isi.action === "hapusKas") {
       const [t] = transaksi.splice(isi.baris - 3, 1);
